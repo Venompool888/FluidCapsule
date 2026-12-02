@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingSnackbarMessage: ((String) -> Unit)? = null
     private var pendingEnableKeepAliveAfterPermission = false
+    private var pendingEnableOtpOverlayAfterPermission = false
 
     private val exportDocumentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -133,6 +135,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (pendingEnableOtpOverlayAfterPermission) {
+            pendingEnableOtpOverlayAfterPermission = false
+            if (Settings.canDrawOverlays(this)) {
+                viewModel.setOtpOverlayEnabled(true)
+                showSnackbar("已授予悬浮窗权限并开启验证码一键复制弹窗")
+            } else {
+                showSnackbar("未授予悬浮窗权限，验证码一键复制弹窗保持关闭")
+            }
+        }
         viewModel.refreshOnResume()
         // A force-stop kills the realtime loop and nothing restarts it until boot; opening the
         // app (allowed to start a foreground service) brings it back.
@@ -279,6 +290,9 @@ class MainActivity : ComponentActivity() {
                         viewModel.setShowOtpDirectly(checked)
                         showMessage(if (checked) "将直接显示验证码" else "将隐藏验证码，点击仍可复制")
                     },
+                    onToggleOtpOverlay = { checked ->
+                        handleOtpOverlayToggle(checked, showMessage)
+                    },
                     onToggleMaskClipboard = { checked ->
                         viewModel.setMaskOtpClipboardPreview(checked)
                         showMessage(if (checked) "复制提示将打码" else "复制提示将直接显示验证码")
@@ -400,6 +414,22 @@ class MainActivity : ComponentActivity() {
         pendingEnableKeepAliveAfterPermission = false
         viewModel.setKeepAliveEnabled(enabled)
         showMessage(if (enabled) "已开启前台保活服务" else "已关闭前台保活服务")
+    }
+
+    private fun handleOtpOverlayToggle(enabled: Boolean, showMessage: (String) -> Unit) {
+        if (enabled && !Settings.canDrawOverlays(this)) {
+            pendingEnableOtpOverlayAfterPermission = true
+            if (SystemHealthChecker.openOverlayPermissionSettings(this)) {
+                showMessage("请授予悬浮窗权限，返回后将自动开启验证码一键复制弹窗")
+            } else {
+                pendingEnableOtpOverlayAfterPermission = false
+                showMessage("无法打开悬浮窗权限设置，请前往系统设置授予权限")
+            }
+            return
+        }
+        pendingEnableOtpOverlayAfterPermission = false
+        viewModel.setOtpOverlayEnabled(enabled)
+        showMessage(if (enabled) "已开启验证码一键复制胶囊弹窗" else "已关闭验证码一键复制胶囊弹窗")
     }
 
     private fun openPromotionSettingsSafely(showMessage: (String) -> Unit) {

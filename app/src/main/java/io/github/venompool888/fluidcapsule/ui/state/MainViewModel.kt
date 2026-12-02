@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.provider.Telephony
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,6 +30,7 @@ import io.github.venompool888.fluidcapsule.history.NotificationHistoryStore
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryTransfer
 import io.github.venompool888.fluidcapsule.integration.NotificationStageClassifier
 import io.github.venompool888.fluidcapsule.integration.SpeedtestTextParser
+import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveService
 import io.github.venompool888.fluidcapsule.notification.TencentMessageAccumulator
 import io.github.venompool888.fluidcapsule.parser.OtpParseResult
@@ -198,6 +200,7 @@ data class SettingsUiState(
     val dynamicColorEnabled: Boolean = true,
     val capsuleDurationMinutes: Int = 5,
     val showOtpDirectly: Boolean = true,
+    val otpOverlayEnabled: Boolean = false,
     val maskOtpClipboardPreview: Boolean = false,
     val showWhitelistContent: Boolean = true,
     val keepAliveEnabled: Boolean = false,
@@ -637,6 +640,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _settingsState.update { it.copy(showOtpDirectly = enabled) }
     }
 
+    fun setOtpOverlayEnabled(enabled: Boolean) {
+        UserSettings.setOtpOverlayEnabled(app, enabled)
+        _settingsState.update { it.copy(otpOverlayEnabled = enabled) }
+    }
+
     fun setMaskOtpClipboardPreview(enabled: Boolean) {
         UserSettings.setMaskOtpClipboardPreview(app, enabled)
         _settingsState.update { it.copy(maskOtpClipboardPreview = enabled) }
@@ -666,6 +674,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app,
             CapsuleEvent(
                 sourcePackage = app.packageName,
+                sourceLabel = "流体胶囊",
                 eventId = UUID.randomUUID().toString(),
                 kind = CapsuleKind.OTP,
                 title = "测试验证码",
@@ -679,7 +688,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ),
         )
         refreshHealth()
-        return "已发送测试验证码（482913），请看状态栏原生样式"
+        return if (UserSettings.otpOverlayEnabled(app) &&
+            (KeepAliveAccessibilityService.activeInstance() != null || Settings.canDrawOverlays(app))
+        ) {
+            "已发送测试验证码（482913），可点顶部灵动岛直接复制"
+        } else {
+            "已发送测试验证码（482913），请看状态栏原生样式"
+        }
     }
 
     fun copyTextToClipboard(label: String, value: String, sensitive: Boolean): String {
@@ -1170,6 +1185,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dynamicColorEnabled = UserSettings.dynamicColorEnabled(app),
         capsuleDurationMinutes = UserSettings.capsuleDisplayDurationMinutes(app),
         showOtpDirectly = UserSettings.showOtpDirectly(app),
+        otpOverlayEnabled = UserSettings.otpOverlayEnabled(app),
         maskOtpClipboardPreview = UserSettings.maskOtpClipboardPreview(app),
         showWhitelistContent = UserSettings.showWhitelistContent(app),
         keepAliveEnabled = UserSettings.keepAliveEnabled(app),

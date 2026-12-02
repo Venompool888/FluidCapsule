@@ -28,6 +28,7 @@ data class SystemHealthState(
     val accessibilityKeepAliveEnabled: Boolean,
     val accessibilityConnected: Boolean,
     val keepAliveRequested: Boolean,
+    val overlayPermissionGranted: Boolean = false,
     val diagnostics: DiagnosticsSnapshot,
 ) {
     val listenerReady: Boolean
@@ -103,6 +104,7 @@ object SystemHealthChecker {
             false
         }
         val batteryIgnored = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+        val overlayGranted = Settings.canDrawOverlays(context)
 
         return SystemHealthState(
             notificationListenerEnabled = listenerEnabled,
@@ -114,6 +116,7 @@ object SystemHealthChecker {
             accessibilityKeepAliveEnabled = accessibilityEnabled,
             accessibilityConnected = diagnostics.accessibilityConnected,
             keepAliveRequested = UserSettings.keepAliveEnabled(context),
+            overlayPermissionGranted = overlayGranted,
             diagnostics = diagnostics,
         )
     }
@@ -169,6 +172,15 @@ object SystemHealthChecker {
 
     fun openAccessibilitySettings(context: Context): Boolean =
         startActivitySafely(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+    fun openOverlayPermissionSettings(context: Context): Boolean =
+        startActivitySafely(
+            context,
+            Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}"),
+            ),
+        ) || startActivitySafely(context, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
 
     private fun hasEnabledComponent(
         rawSetting: String?,

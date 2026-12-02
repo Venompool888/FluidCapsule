@@ -181,6 +181,8 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                         dedupeKey = "${normalized.packageName}:${result.code}",
                         priorityAdjustment = appRule.priority,
                         verificationUrl = verificationRequest?.url,
+                        accentColor = normalized.accentColor,
+                        sourcePostedAtMillis = normalized.postedAtMillis,
                     ),
                 )
                 recordDecision(
@@ -220,6 +222,8 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                         expiresAtMillis = now + AppRuleStore.effectiveTtlMinutes(this, normalized.packageName) * 60_000L,
                         dedupeKey = normalized.notificationKey,
                         priorityAdjustment = appRule.priority,
+                        accentColor = normalized.accentColor,
+                        sourcePostedAtMillis = normalized.postedAtMillis,
                     ),
                 )
                 recordDecision(
@@ -270,6 +274,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                     decision.event.copy(
                         expiresAtMillis = now + AppRuleStore.effectiveTtlMinutes(this, normalized.packageName) * 60_000L,
                         body = decision.event.body.take(appRule.maxBodyChars),
+                        expandedBody = decision.event.expandedBody?.take(appRule.maxBodyChars),
                         priorityAdjustment = appRule.priority,
                     ),
                 )
@@ -294,7 +299,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
         val displayTitle = (tencentPresentation?.conversationTitle ?: normalized.title)
             .takeIf { it.isNotBlank() && !it.equals(appLabel, ignoreCase = true) }
             ?: appLabel
-        val displayBody = MessageDisplayFormatter.format(
+        val formattedDisplay = MessageDisplayFormatter.formatDisplay(
             messageTexts = tencentPresentation?.messages ?: normalized.messageTexts,
             primaryText = normalized.primaryText,
             combinedText = normalized.combinedText,
@@ -320,8 +325,8 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 eventId = normalized.notificationKey,
                 kind = CapsuleKind.NOTIFICATION,
                 title = displayTitle,
-                shortText = displayTitle.take(8),
-                body = displayBody,
+                shortText = MessageDisplayFormatter.compactChipText(displayTitle),
+                body = formattedDisplay.body,
                 action = normalized.contentIntent
                     ?.let(CapsuleAction::OpenOriginal)
                     ?: CapsuleAction.None,
@@ -330,6 +335,9 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 expiresAtMillis = now + AppRuleStore.effectiveTtlMinutes(this, normalized.packageName) * 60_000L,
                 dedupeKey = normalized.notificationKey,
                 priorityAdjustment = appRule.priority,
+                accentColor = normalized.accentColor,
+                expandedBody = formattedDisplay.expandedBody,
+                sourcePostedAtMillis = normalized.postedAtMillis,
             ),
         )
         recordDecision(shouldRecordHistory, normalized.notificationKey, "PUBLISHED", "白名单规则通过，已提交到实时通知队列")

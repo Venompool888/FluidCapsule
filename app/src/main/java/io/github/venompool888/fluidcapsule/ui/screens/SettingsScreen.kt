@@ -93,6 +93,7 @@ fun SettingsScreen(
     onToggleDynamicColor: (Boolean) -> Unit,
     onCapsuleDurationChange: (Int) -> Unit,
     onToggleShowOtpDirectly: (Boolean) -> Unit,
+    onToggleOtpOverlay: (Boolean) -> Unit,
     onToggleMaskClipboard: (Boolean) -> Unit,
     onToggleShowWhitelistContent: (Boolean) -> Unit,
     onOpenSyncSettings: () -> Unit,
@@ -278,6 +279,20 @@ fun SettingsScreen(
             )
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
             SettingSwitchRow(
+                title = "验证码一键复制胶囊弹窗",
+                summary = when {
+                    healthState.accessibilityReady ->
+                        "仅对验证码生效；在顶部摄像头区域弹出灵动岛，点一下直接复制"
+                    healthState.overlayPermissionGranted ->
+                        "仅对验证码生效；已授予悬浮窗兜底权限（开启无障碍可贴顶围绕摄像头显示）"
+                    else ->
+                        "仅对验证码生效；开启无障碍保活（推荐）或悬浮窗权限后点一下直接复制"
+                },
+                checked = settingsState.otpOverlayEnabled,
+                onCheckedChange = onToggleOtpOverlay,
+            )
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            SettingSwitchRow(
                 title = "隐藏剪贴板预览",
                 summary = "复制验证码时，用掩码保护系统预览",
                 checked = settingsState.maskOtpClipboardPreview,
@@ -457,14 +472,28 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
                 HealthCheckRow(
+                    title = "悬浮窗权限（验证码弹窗）",
+                    ready = healthState.overlayPermissionGranted,
+                    optional = true,
+                    detail = if (healthState.overlayPermissionGranted) {
+                        "已允许展示验证码一键复制胶囊"
+                    } else {
+                        "可选，用于在顶部弹出点一下即复制的验证码胶囊"
+                    },
+                    actionLabel = if (healthState.overlayPermissionGranted) "已开启" else "去授权",
+                    onAction = { SystemHealthChecker.openOverlayPermissionSettings(context) },
+                )
+
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
+                HealthCheckRow(
                     title = "无障碍保活服务",
                     ready = healthState.accessibilityReady,
                     pending = healthState.accessibilityKeepAliveEnabled && !healthState.accessibilityConnected,
                     optional = true,
                     detail = when {
-                        healthState.accessibilityReady -> "无障碍保活运行中"
+                        healthState.accessibilityReady -> "无障碍运行中（同时启用顶部挖孔灵动岛）"
                         healthState.accessibilityKeepAliveEnabled -> "已在系统开启，等待连接"
-                        else -> "可选，对抗激进杀后台"
+                        else -> "可选，对抗激进杀后台并启用顶部灵动岛"
                     },
                     actionLabel = if (healthState.accessibilityReady) "已开启" else "去设置",
                     onAction = { SystemHealthChecker.openAccessibilitySettings(context) },

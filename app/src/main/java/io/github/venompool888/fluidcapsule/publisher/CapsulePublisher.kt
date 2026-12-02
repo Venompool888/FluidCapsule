@@ -9,5 +9,10 @@ data class PublishResult(
 )
 
 interface CapsulePublisher {
-    fun publish(context: Context, event: CapsuleEvent): PublishResult
+    fun publish(
+        context: Context,
+        event: CapsuleEvent,
+        onlyAlertOnce: Boolean = true,
+        suppressHeadsUp: Boolean = false,
+    ): PublishResult
 }

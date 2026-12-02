@@ -10,11 +10,16 @@ object PublisherRouter {
         CapsuleCoordinator.submit(context, event)
     }
 
-    internal fun publishDirect(context: Context, event: CapsuleEvent): PublishResult {
+    internal fun publishDirect(
+        context: Context,
+        event: CapsuleEvent,
+        onlyAlertOnce: Boolean = true,
+        suppressHeadsUp: Boolean = false,
+    ): PublishResult {
         val result = if (Build.VERSION.SDK_INT >= 36) {
-            AospLiveUpdatePublisher.publish(context, event)
+            AospLiveUpdatePublisher.publish(context, event, onlyAlertOnce, suppressHeadsUp)
         } else {
-            NotificationFallbackPublisher.publish(context, event)
+            NotificationFallbackPublisher.publish(context, event, onlyAlertOnce, suppressHeadsUp)
         }
         DiagnosticsStore.markPublish(context, result.publisher, result.detail)
         return result

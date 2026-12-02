@@ -24,9 +24,69 @@ import io.github.venompool888.fluidcapsule.settings.EmailAppClassifier
 
 internal object NotificationFactory {
     const val CAPSULE_CHANNEL_ID = "capsule_events"
+    const val CAPSULE_QUIET_CHANNEL_ID = "capsule_events_quiet"
     const val KEEP_ALIVE_CHANNEL_ID = "keep_alive"
     const val CAPSULE_NOTIFICATION_ID = 2001
     const val KEEP_ALIVE_NOTIFICATION_ID = 1001
+    /** FluidCapsule brand teal primary from UiPalette (#0A9188). */
+    const val DEFAULT_ACCENT_COLOR: Int = 0xFF0A9188.toInt()
+    const val BIG_TEXT_THRESHOLD_CHARS = 48
+
+    fun resolveAccentColor(accentColor: Int): Int =
+        if (accentColor != Notification.COLOR_DEFAULT && accentColor != 0) {
+            accentColor or OPAQUE_ALPHA_MASK
+        } else {
+            DEFAULT_ACCENT_COLOR
+        }
+
+    fun resolveWhenMillis(
+        event: CapsuleEvent,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Long = event.sourcePostedAtMillis.takeIf { it > 0L }
+        ?: event.createdAtMillis.takeIf { it > 0L }
+        ?: nowMillis
+
+    fun resolveContentText(event: CapsuleEvent): String =
+        if (event.privacy == CapsulePrivacy.SHOW_FULL && event.action is CapsuleAction.CopySensitiveText) {
+            "${event.shortText} · ${event.body}"
+        } else {
+            event.body
+        }
+
+    fun resolveSubText(event: CapsuleEvent): String? = when (event.action) {
+        is CapsuleAction.CopySensitiveText -> event.sourceLabel
+        is CapsuleAction.OpenVerificationLink -> event.sourceLabel
+        is CapsuleAction.OpenOriginal -> event.sourceLabel
+        CapsuleAction.None -> null
+    }
+
+    fun resolveBigText(
+        event: CapsuleEvent,
+        contentText: String = resolveContentText(event),
+    ): String? {
+        val expanded = event.expandedBody?.takeIf(String::isNotBlank)
+        return when {
+            expanded != null -> expanded
+            contentText.length > BIG_TEXT_THRESHOLD_CHARS -> contentText
+            else -> null
+        }
+    }
+
+    fun applyServiceBranding(
+        builder: Notification.Builder,
+        deviceProfile: NotificationDeviceProfile = NotificationDeviceProfile.detect(
+            Build.MANUFACTURER, Build.BRAND, Build.MODEL,
+        ),
+    ): Notification.Builder {
+        builder.setColor(DEFAULT_ACCENT_COLOR)
+        if (deviceProfile.preferSourceSmallIcon) {
+            builder.addExtras(Bundle().apply { putBoolean(EXTRA_PREFER_SMALL_ICON, true) })
+        }
+        return builder
+    }
+
+    fun resolveCapsuleChannelId(suppressHeadsUp: Boolean): String =
+        if (suppressHeadsUp) CAPSULE_QUIET_CHANNEL_ID else CAPSULE_CHANNEL_ID
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -43,6 +103,17 @@ internal object NotificationFactory {
         )
         manager.createNotificationChannel(
             NotificationChannel(
+                CAPSULE_QUIET_CHANNEL_ID,
+                "流体胶囊静默更新",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "悬浮胶囊弹出时在状态栏静默保留实时胶囊"
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
                 KEEP_ALIVE_CHANNEL_ID,
                 "后台保活",
                 NotificationManager.IMPORTANCE_LOW,
@@ -52,15 +123,24 @@ internal object NotificationFactory {
         )
     }
 
-    fun baseBuilder(context: Context, event: CapsuleEvent): Notification.Builder {
-        val deviceProfile = NotificationDeviceProfile.detect(
+    fun baseBuilder(
+        context: Context,
+        event: CapsuleEvent,
+        onlyAlertOnce: Boolean = true,
+        suppressHeadsUp: Boolean = false,
+        deviceProfile: NotificationDeviceProfile = NotificationDeviceProfile.detect(
             Build.MANUFACTURER, Build.BRAND, Build.MODEL,
-        )
+        ),
+    ): Notification.Builder {
+        val channelId = resolveCapsuleChannelId(suppressHeadsUp)
         val showFull = event.privacy == CapsulePrivacy.SHOW_FULL
-        val timeoutAfter = (event.expiresAtMillis - System.currentTimeMillis()).coerceAtLeast(1_000L)
+        val accentColor = resolveAccentColor(event.accentColor)
+        val nowMillis = System.currentTimeMillis()
+        val whenMillis = resolveWhenMillis(event, nowMillis)
+        val timeoutAfter = (event.expiresAtMillis - nowMillis).coerceAtLeast(1_000L)
         // Android also sends the delete intent when the capsule times out, so it carries the
         // timeout; the 关闭 button gets its own intent that always counts as the user's choice.
-        val deleteIntent = dismissPendingIntent(context, event, System.currentTimeMillis() + timeoutAfter)
+        val deleteIntent = dismissPendingIntent(context, event, nowMillis + timeoutAfter)
         val dismissIntent = dismissPendingIntent(context, event, timesOutAtMillis = null)
         val clickIntent = when (val action = event.action) {
             is CapsuleAction.CopySensitiveText -> PendingIntent.getBroadcast(
@@ -86,25 +166,16 @@ internal object NotificationFactory {
             CapsuleAction.None -> null
         }
 
-        val contentText = if (showFull && event.action is CapsuleAction.CopySensitiveText) {
-            "${event.shortText} · ${event.body}"
-        } else {
-            event.body
-        }
+        val contentText = resolveContentText(event)
+        val subText = resolveSubText(event)
 
-        val subText = when (event.action) {
-            is CapsuleAction.CopySensitiveText -> event.sourceLabel ?: "点击复制"
-            is CapsuleAction.OpenVerificationLink -> event.sourceLabel
-            is CapsuleAction.OpenOriginal -> event.sourceLabel
-            CapsuleAction.None -> null
-        }
-
-        val builder = Notification.Builder(context, CAPSULE_CHANNEL_ID)
+        val builder = Notification.Builder(context, channelId)
             .setContentTitle(event.title)
             .setContentText(contentText)
             .setSubText(subText)
             .setContentIntent(clickIntent)
             .setDeleteIntent(deleteIntent)
+            .setColor(accentColor)
             .setCategory(
                 if (event.kind == CapsuleKind.NOTIFICATION) {
                     Notification.CATEGORY_MESSAGE
@@ -116,27 +187,20 @@ internal object NotificationFactory {
                 if (showFull) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE,
             )
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(onlyAlertOnce)
             .setAllowSystemGeneratedContextualActions(true)
-            .setShowWhen(false)
+            .setWhen(whenMillis)
+            .setShowWhen(true)
             .setTimeoutAfter(timeoutAfter)
 
-        // Pixel's native template otherwise uses our launcher logo as the leading icon,
-        // even when setSmallIcon points to the source app. This SystemUI hint is verified
-        // on Pixel Android 17; older implementations can safely ignore the extra.
+        // Pixel and Samsung One UI 9 (Android 17) otherwise replace smallIcon with our launcher
+        // logo in the shade and promoted/Now Bar chips. This SystemUI hint is verified on
+        // Pixel Android 17 and Samsung SM-S948B One UI 9.0; older versions safely ignore it.
         if (deviceProfile.preferSourceSmallIcon) {
             builder.addExtras(Bundle().apply { putBoolean(EXTRA_PREFER_SMALL_ICON, true) })
         }
         event.sourceSmallIcon?.let(builder::setSmallIcon) ?: builder.setSmallIcon(R.drawable.ic_capsule)
         event.sourceLargeIcon?.let(builder::setLargeIcon)
-        event.progress?.let { progress ->
-            val maximum = event.progressMax.coerceAtLeast(1)
-            builder.setProgress(
-                maximum,
-                progress.coerceIn(0, maximum),
-                event.progressIndeterminate,
-            )
-        }
         addVisibleActions(context, builder, event, clickIntent, dismissIntent)
 
         if (!showFull) {
@@ -146,7 +210,7 @@ internal object NotificationFactory {
                 else -> "${event.title} 有新通知"
             }
             builder.setPublicVersion(
-                Notification.Builder(context, CAPSULE_CHANNEL_ID)
+                Notification.Builder(context, channelId)
                     .also {
                         if (deviceProfile.preferSourceSmallIcon) {
                             it.addExtras(Bundle().apply { putBoolean(EXTRA_PREFER_SMALL_ICON, true) })
@@ -154,8 +218,10 @@ internal object NotificationFactory {
                         event.sourceSmallIcon?.let(it::setSmallIcon)
                             ?: it.setSmallIcon(R.drawable.ic_capsule)
                     }
+                    .setColor(accentColor)
                     .setContentTitle(publicTitle)
                     .setContentText("解锁后查看")
+                    .setShowWhen(false)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .build(),
             )
@@ -182,7 +248,7 @@ internal object NotificationFactory {
         if (event.kind == CapsuleKind.OTP && event.verificationUrl != null && count < MAX_VISIBLE_ACTIONS) {
             builder.addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(context, R.drawable.ic_capsule),
+                    Icon.createWithResource(context, R.drawable.ic_open_in_new),
                     "打开验证链接",
                     verificationPendingIntent(context, event, event.verificationUrl),
                 ).build(),
@@ -190,16 +256,17 @@ internal object NotificationFactory {
             count++
         }
         if (event.kind == CapsuleKind.VERIFICATION && primaryIntent != null && count < MAX_VISIBLE_ACTIONS) {
-            val label = if (event.action is CapsuleAction.OpenVerificationLink) {
-                "打开验证链接"
-            } else if (EmailAppClassifier.isEmailApp(event.sourcePackage, emptySet())) {
-                "查看验证邮件"
-            } else {
-                "查看验证消息"
+            val (label, iconRes) = when {
+                event.action is CapsuleAction.OpenVerificationLink ->
+                    "打开验证链接" to R.drawable.ic_open_in_new
+                EmailAppClassifier.isEmailApp(event.sourcePackage, emptySet()) ->
+                    "查看验证邮件" to R.drawable.ic_mail
+                else ->
+                    "查看验证消息" to R.drawable.ic_message
             }
             builder.addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(context, R.drawable.ic_capsule),
+                    Icon.createWithResource(context, iconRes),
                     label,
                     primaryIntent,
                 ).build(),
@@ -229,7 +296,7 @@ internal object NotificationFactory {
             ) {
                 builder.addAction(
                     Notification.Action.Builder(
-                        Icon.createWithResource(context, R.drawable.ic_capsule),
+                        Icon.createWithResource(context, R.drawable.ic_reply),
                         "打开回复",
                         primaryIntent,
                     ).build(),
@@ -285,7 +352,7 @@ internal object NotificationFactory {
         pendingIntent: PendingIntent,
     ): Notification.Action =
         Notification.Action.Builder(
-            Icon.createWithResource(context, R.drawable.ic_notification_delete),
+            Icon.createWithResource(context, R.drawable.ic_close),
             "关闭",
             pendingIntent,
         )
@@ -309,7 +376,7 @@ internal object NotificationFactory {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
         val actionBuilder = Notification.Action.Builder(
-            sourceAction.getIcon() ?: Icon.createWithResource(context, R.drawable.ic_capsule),
+            sourceAction.getIcon() ?: Icon.createWithResource(context, R.drawable.ic_message),
             sourceAction.title,
             wrapper,
         )
@@ -353,7 +420,7 @@ internal object NotificationFactory {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Action.Builder(
-            sourceAction.getIcon() ?: Icon.createWithResource(context, R.drawable.ic_capsule),
+            sourceAction.getIcon() ?: Icon.createWithResource(context, R.drawable.ic_reply),
             sourceAction.title,
             pendingIntent,
         )
@@ -362,6 +429,7 @@ internal object NotificationFactory {
     }
 
     private const val MAX_VISIBLE_ACTIONS = 2
+    private const val OPAQUE_ALPHA_MASK: Int = 0xFF000000.toInt()
     internal const val EXTRA_PREFER_SMALL_ICON = "android.app.preferSmallIcon"
     private val OPEN_REPLY_PACKAGES = setOf(
         TencentMessageAccumulator.WECHAT_PACKAGE,

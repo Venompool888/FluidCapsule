@@ -20,6 +20,7 @@ data class NormalizedNotification(
     val isGroupSummary: Boolean,
     val isOngoing: Boolean,
     val channelId: String,
+    val accentColor: Int = Notification.COLOR_DEFAULT,
 ) {
     val preferredLargeIcon: Icon?
         get() = senderIcon ?: largeIcon

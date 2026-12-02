@@ -307,8 +307,16 @@ fun OverviewScreen(
                     )
                     val otpMode = if (settingsState.showOtpDirectly) "直接显示验证码" else "锁屏隐藏验证码"
                     val maskSuffix = if (settingsState.maskOtpClipboardPreview) " · 复制打码" else ""
+                    val surfaceMode = when {
+                        settingsState.otpOverlayEnabled && healthState.accessibilityReady ->
+                            "顶部挖孔灵动岛一键复制"
+                        settingsState.otpOverlayEnabled && healthState.overlayPermissionGranted ->
+                            "顶部悬浮胶囊一键复制"
+                        else ->
+                            "按系统原生样式弹出"
+                    }
                     Text(
-                        text = "按系统原生样式弹出 · $otpMode$maskSuffix",
+                        text = "$surfaceMode · $otpMode$maskSuffix",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -471,6 +479,7 @@ internal fun humanParseOutcome(outcome: String?): String = when {
 internal fun humanPublisherLabel(publisher: String?, detail: String?): String {
     if (publisher.isNullOrBlank()) return "尚无发布记录"
     val readablePub = when (publisher) {
+        "OTP_DYNAMIC_ISLAND" -> "顶部挖孔灵动岛 (Dynamic Island)"
         "AOSP_LIVE_UPDATE" -> "系统实时胶囊 (Live Update)"
         "NOTIFICATION_FALLBACK" -> "标准通知兜底通道"
         "PROMOTION_SETTINGS" -> "系统实时通知入口检测"

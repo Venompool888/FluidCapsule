@@ -69,8 +69,18 @@ object NotificationNormalizer {
             isGroupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
             isOngoing = sbn.isOngoing,
             channelId = notification.channelId.orEmpty(),
+            accentColor = extractAccentColor(notification.color),
         )
     }
+
+    internal fun extractAccentColor(color: Int): Int =
+        if (color != Notification.COLOR_DEFAULT && color != 0) {
+            color or OPAQUE_ALPHA_MASK
+        } else {
+            Notification.COLOR_DEFAULT
+        }
+
+    private const val OPAQUE_ALPHA_MASK: Int = 0xFF000000.toInt()
 
     private fun add(parts: MutableSet<String>, value: CharSequence?) {
         val normalized = value?.toString()?.trim().orEmpty()

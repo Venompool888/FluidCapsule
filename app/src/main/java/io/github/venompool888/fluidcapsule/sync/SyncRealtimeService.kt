@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.IBinder
 import android.util.Log
 import io.github.venompool888.fluidcapsule.R
+import io.github.venompool888.fluidcapsule.publisher.NotificationFactory
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -157,12 +158,22 @@ class SyncRealtimeService : Service() {
         false
     }
 
-    private fun notification(status: String): Notification = Notification.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.ic_capsule)
-        .setContentTitle(status)
-        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, SyncSettingsActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-        .setCategory(Notification.CATEGORY_SERVICE).setOngoing(true).setOnlyAlertOnce(true).build()
+    private fun notification(status: String): Notification = NotificationFactory.applyServiceBranding(
+        Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_capsule)
+            .setContentTitle(status)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, SyncSettingsActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true),
+    ).build()
 
     private fun updateNotification(status: String) {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(status))

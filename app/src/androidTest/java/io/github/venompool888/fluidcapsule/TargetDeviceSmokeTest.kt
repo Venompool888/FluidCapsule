@@ -138,7 +138,7 @@ class TargetDeviceSmokeTest {
             notification.actions.map { it.title.toString() },
         )
         assertEquals(R.drawable.ic_content_copy, notification.actions[0].getIcon().resId)
-        assertEquals(R.drawable.ic_notification_delete, notification.actions[1].getIcon().resId)
+        assertEquals(R.drawable.ic_close, notification.actions[1].getIcon().resId)
         assertNotNull(notification.deleteIntent)
         assertEquals(
             Notification.Action.SEMANTIC_ACTION_DELETE,
@@ -175,7 +175,8 @@ class TargetDeviceSmokeTest {
         ).build()
 
         assertEquals(listOf("打开回复", "关闭"), notification.actions.map { it.title.toString() })
-        assertEquals(R.drawable.ic_notification_delete, notification.actions[1].getIcon().resId)
+        assertEquals(R.drawable.ic_reply, notification.actions[0].getIcon().resId)
+        assertEquals(R.drawable.ic_close, notification.actions[1].getIcon().resId)
     }
 
     @Test

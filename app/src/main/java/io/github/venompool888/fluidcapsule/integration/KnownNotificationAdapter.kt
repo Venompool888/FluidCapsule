@@ -5,6 +5,7 @@ import io.github.venompool888.fluidcapsule.core.CapsuleAction
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
+import io.github.venompool888.fluidcapsule.notification.MessageDisplayFormatter
 import io.github.venompool888.fluidcapsule.notification.NormalizedNotification
 
 object KnownNotificationAdapter {
@@ -38,10 +39,11 @@ object KnownNotificationAdapter {
             NotificationStageClassifier.MEITUAN_PACKAGE -> "美团订单"
             else -> appLabel
         }
-        val body = notification.primaryText.trim()
+        val rawBody = notification.primaryText.trim()
             .ifEmpty { notification.combinedText.lineSequence().firstOrNull().orEmpty() }
-            .take(220)
             .ifEmpty { stage.label }
+        val body = MessageDisplayFormatter.singleLineBody(rawBody, 220).ifEmpty { stage.label }
+        val expandedBody = MessageDisplayFormatter.multilineExpandedBody(rawBody, 220)
 
         return KnownNotificationDecision.Publish(
             CapsuleEvent(
@@ -52,7 +54,7 @@ object KnownNotificationAdapter {
                 eventId = notification.notificationKey,
                 kind = CapsuleKind.CUSTOM,
                 title = title,
-                shortText = stage.label.take(12),
+                shortText = MessageDisplayFormatter.compactChipText(stage.label),
                 body = body,
                 action = notification.contentIntent?.let(CapsuleAction::OpenOriginal) ?: CapsuleAction.None,
                 privacy = if (showContent) CapsulePrivacy.SHOW_FULL else CapsulePrivacy.HIDE_SENSITIVE,
@@ -61,6 +63,9 @@ object KnownNotificationAdapter {
                 dedupeKey = notification.notificationKey,
                 progress = stage.progress,
                 progressIndeterminate = stage.indeterminate,
+                accentColor = notification.accentColor,
+                expandedBody = expandedBody,
+                sourcePostedAtMillis = notification.postedAtMillis,
             ),
         )
     }
@@ -81,13 +86,15 @@ object KnownNotificationAdapter {
                 eventId = notification.notificationKey,
                 kind = CapsuleKind.NOTIFICATION,
                 title = notification.title.ifBlank { "Test Complete" },
-                shortText = snapshot.completedNotificationShortText(),
+                shortText = MessageDisplayFormatter.compactChipText(snapshot.completedNotificationShortText()),
                 body = snapshot.completedNotificationBody(),
                 action = notification.contentIntent?.let(CapsuleAction::OpenOriginal) ?: CapsuleAction.None,
                 privacy = if (showContent) CapsulePrivacy.SHOW_FULL else CapsulePrivacy.HIDE_SENSITIVE,
                 createdAtMillis = now,
                 expiresAtMillis = now + 5 * 60_000L,
                 dedupeKey = notification.notificationKey,
+                accentColor = notification.accentColor,
+                sourcePostedAtMillis = notification.postedAtMillis,
             ),
         )
     }

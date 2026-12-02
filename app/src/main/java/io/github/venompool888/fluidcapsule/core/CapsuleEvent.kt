@@ -25,6 +25,9 @@ data class CapsuleEvent(
     val progressIndeterminate: Boolean = false,
     val priorityAdjustment: Int = 0,
     val verificationUrl: String? = null,
+    val accentColor: Int = Notification.COLOR_DEFAULT,
+    val expandedBody: String? = null,
+    val sourcePostedAtMillis: Long = createdAtMillis,
 )
 
 enum class CapsuleKind {

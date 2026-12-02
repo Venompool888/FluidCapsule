@@ -117,4 +117,15 @@ class M3ComponentsHelpersTest {
             ),
         )
     }
+
+    @Test
+    fun resolveAppIconBitmapDimensionsHandlesSquareNonSquareAndClamping() {
+        assertEquals(160 to 160, resolveAppIconBitmapDimensions(0, 0))
+        assertEquals(160 to 160, resolveAppIconBitmapDimensions(-1, 96))
+        assertEquals(160 to 160, resolveAppIconBitmapDimensions(432, 432))
+        assertEquals(160 to 80, resolveAppIconBitmapDimensions(320, 160))
+        assertEquals(80 to 160, resolveAppIconBitmapDimensions(120, 240))
+        assertEquals(64 to 64, resolveAppIconBitmapDimensions(128, 128, targetSizePx = 32))
+        assertEquals(256 to 256, resolveAppIconBitmapDimensions(128, 128, targetSizePx = 512))
+    }
 }
