@@ -1,10 +1,13 @@
 package io.github.venompool888.fluidcapsule.sync
 
 import android.content.Context
+import android.graphics.drawable.Icon
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.core.CapsuleAction
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
+import io.github.venompool888.fluidcapsule.notification.MessageDisplayFormatter
 import io.github.venompool888.fluidcapsule.parser.OtpParseResult
 import io.github.venompool888.fluidcapsule.parser.OtpParser
 import io.github.venompool888.fluidcapsule.parser.OtpPresentationFormatter
@@ -24,15 +27,23 @@ data class SyncedSmsDisplay(
     val plainTtlMinutes: Int = 5,
     val priority: Int = 0,
     val showContent: Boolean = true,
+    val sourceSmallIcon: Icon? = null,
 )
 
 object SyncedSmsPublisher {
     fun publish(context: Context, eventId: String, sourceName: String, payload: JSONObject): Boolean {
         val appRule = AppRuleStore.get(context, context.packageName)
-        val display = SyncedSmsDisplay(context.packageName, sourceName, System.currentTimeMillis(),
-            UserSettings.showOtpDirectly(context), appRule.ttlMinutes,
-            AppRuleStore.effectiveTtlMinutes(context, context.packageName), appRule.priority,
-            AppRuleStore.showContent(context, context.packageName))
+        val display = SyncedSmsDisplay(
+            packageName = context.packageName,
+            sourceName = sourceName,
+            now = System.currentTimeMillis(),
+            showOtpDirectly = UserSettings.showOtpDirectly(context),
+            otpTtlOverride = appRule.ttlMinutes,
+            plainTtlMinutes = AppRuleStore.effectiveTtlMinutes(context, context.packageName),
+            priority = appRule.priority,
+            showContent = AppRuleStore.showContent(context, context.packageName),
+            sourceSmallIcon = Icon.createWithResource(context, R.drawable.ic_message),
+        )
         val event = capsule(eventId, payload, RuleRuntime.current(context), display) ?: return false
         PublisherRouter.publish(context, event)
         return true
@@ -49,16 +60,29 @@ object SyncedSmsPublisher {
         val ttl = if (otp != null) {
             display.otpTtlOverride.takeIf { it > 0 } ?: otp.validForMinutes?.coerceIn(1, 30) ?: 5
         } else display.plainTtlMinutes.takeIf { it > 0 } ?: 5
+        val singleLineBody = MessageDisplayFormatter.singleLineBody(body, body.length)
+        val expandedBody = if (otp == null) {
+            MessageDisplayFormatter.multilineExpandedBody(body, body.length)
+        } else {
+            null
+        }
         return CapsuleEvent(
             sourcePackage = display.packageName,
             sourceLabel = sourceLabel,
+            sourceSmallIcon = display.sourceSmallIcon,
             eventId = "sync:$eventId",
             kind = if (otp != null) CapsuleKind.OTP else CapsuleKind.NOTIFICATION,
             title = if (otp != null) OtpPresentationFormatter.format(sourceLabel, address).title else address,
             // The status-bar chip shows the body only when content may be shown; otherwise the
             // sender, like whitelisted app notifications, which put their title there.
-            shortText = otp?.code ?: if (display.showContent) body else address.take(8),
-            body = if (otp != null) otp.validForMinutes?.let { "$it 分钟内有效 · 点击复制" } ?: "点击复制" else body,
+            shortText = otp?.code ?: MessageDisplayFormatter.compactChipText(
+                if (display.showContent) singleLineBody else address,
+            ),
+            body = if (otp != null) {
+                otp.validForMinutes?.let { "$it 分钟内有效 · 点击复制" } ?: "点击复制"
+            } else {
+                singleLineBody
+            },
             action = otp?.let { CapsuleAction.CopySensitiveText(it.code) } ?: CapsuleAction.None,
             // Same privacy as notifications from whitelisted apps: OTPs follow "show code directly",
             // other SMS follow the content setting.
@@ -71,6 +95,8 @@ object SyncedSmsPublisher {
             expiresAtMillis = display.now + ttl * 60_000L,
             dedupeKey = otp?.let { "sms-otp:${it.code}" } ?: "sync:$eventId",
             priorityAdjustment = display.priority,
+            expandedBody = expandedBody,
+            sourcePostedAtMillis = display.now,
         )
     }
 }

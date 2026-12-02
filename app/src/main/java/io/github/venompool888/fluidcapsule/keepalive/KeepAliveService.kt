@@ -14,14 +14,15 @@ class KeepAliveService : Service() {
     override fun onCreate() {
         super.onCreate()
         NotificationFactory.ensureChannels(this)
-        val notification = Notification.Builder(this, NotificationFactory.KEEP_ALIVE_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_capsule)
-            .setContentTitle("流体胶囊正在运行")
-            .setContentText("监听通知并维护胶囊更新")
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .build()
+        val notification = NotificationFactory.applyServiceBranding(
+            Notification.Builder(this, NotificationFactory.KEEP_ALIVE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_capsule)
+                .setContentTitle("流体胶囊正在运行")
+                .setContentText("监听通知并维护胶囊更新")
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true),
+        ).build()
         try {
             startForeground(NotificationFactory.KEEP_ALIVE_NOTIFICATION_ID, notification)
         } catch (error: IllegalStateException) {

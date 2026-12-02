@@ -45,6 +45,7 @@ Usage:
   fluid-capsule-cli.sh [--serial SERIAL] whitelist clear
   fluid-capsule-cli.sh [--serial SERIAL] whitelist otp-only PACKAGE true|false
   fluid-capsule-cli.sh [--serial SERIAL] set show-otp true|false
+  fluid-capsule-cli.sh [--serial SERIAL] set otp-overlay true|false
   fluid-capsule-cli.sh [--serial SERIAL] set mask-clipboard true|false
   fluid-capsule-cli.sh [--serial SERIAL] set show-whitelist-content true|false
   fluid-capsule-cli.sh [--serial SERIAL] set keep-alive true|false
@@ -65,6 +66,7 @@ Usage:
   fluid-capsule-cli.sh [--serial SERIAL] system accessibility true|false
   fluid-capsule-cli.sh [--serial SERIAL] system battery-optimization true|false
   fluid-capsule-cli.sh [--serial SERIAL] system sensitive-notifications true|false
+  fluid-capsule-cli.sh [--serial SERIAL] system overlay true|false
 EOF
 }
 
@@ -123,6 +125,7 @@ case "${1:-}" in
     value="${3:-}"
     case "$setting" in
       show-otp) command="set-show-otp-directly" ;;
+      otp-overlay) command="set-otp-overlay" ;;
       mask-clipboard) command="set-mask-clipboard" ;;
       show-whitelist-content) command="set-show-whitelist-content" ;;
       keep-alive) command="set-keep-alive" ;;
@@ -209,6 +212,13 @@ case "${1:-}" in
         fi
         "$ADB_BIN" -s "$serial" shell cmd notification disallow_listener "$LISTENER_COMPONENT"
         "$ADB_BIN" -s "$serial" shell cmd notification allow_listener "$LISTENER_COMPONENT"
+        ;;
+      overlay)
+        if [[ "$value" == "true" ]]; then
+          "$ADB_BIN" -s "$serial" shell cmd appops set "$APP_PACKAGE" SYSTEM_ALERT_WINDOW allow
+        else
+          "$ADB_BIN" -s "$serial" shell cmd appops set "$APP_PACKAGE" SYSTEM_ALERT_WINDOW ignore
+        fi
         ;;
       *) usage; exit 2 ;;
     esac

@@ -5,7 +5,7 @@ FluidCapsule converts source notifications into a small internal event model and
 ## Pipeline
 
 1. `CapsuleNotificationListenerService` receives posted notifications.
-2. `NotificationNormalizer` extracts stable text, icons, sender information, actions, and the source content intent.
+2. `NotificationNormalizer` extracts stable text, icons, sender information, accent color, actions, and the source content intent.
    When notification-history recording is enabled for the source app, the normalized external notification is written to the local history database before whitelist routing. The final local routing decision and explanation are attached to the same row. Updates to the same active notification refresh one history entry; removal closes that notification lifecycle.
 3. `OtpParser` handles likely verification codes, and `VerificationLinkParser` checks the current message for an explicit unfinished verification request and a nearby URL, before the generic whitelist route. Both receive `RuleRuntime`'s immutable local rule snapshot. A request without a visible URL can use the source notification's content intent.
 4. `KnownNotificationAdapter` recognizes LocalSend transfer stages, Meituan order stages, and Speedtest's final `Test Complete` notification. Recognized Meituan marketing notifications are suppressed; Speedtest download and upload results are compacted into one line.
@@ -13,6 +13,7 @@ FluidCapsule converts source notifications into a small internal event model and
 6. `CapsuleCoordinator` inserts the event into an in-memory queue and selects one visible winner. OTP events outrank verification requests, which outrank ongoing custom states and ordinary notifications; events of the same priority use newest-first display.
 7. `PublisherRouter` publishes an Android 16 promoted ongoing notification for the supported CPH2797 target.
 8. `NotificationFactory` builds the notification, click action, explicit OTP copy and verification link actions, forwarded source actions, visible close action plus system-delete fallback, and public lock-screen version.
+9. When `otp_overlay_enabled` is enabled on an unlocked awake screen with `KeepAliveAccessibilityService` active (preferred) or `SYSTEM_ALERT_WINDOW` granted (fallback), `OtpCapsuleOverlayController` displays a one-tap-copy OTP pill in `TYPE_ACCESSIBILITY_OVERLAY` as a pitch-black Dynamic Island wrapping the centered camera cutout (`DynamicIslandGeometry` symmetry) or falls back below the status bar via `TYPE_APPLICATION_OVERLAY`. While active, `CapsuleCoordinator` defers publishing any system notification (and `removeSourceEvent` ignores unrelated system/third-party removals) for complete mutual exclusion; tapping to copy or swiping up consumes the event completely, while an untouched 12s auto-dismiss quietly hands off to the `capsule_events_quiet` (`IMPORTANCE_DEFAULT`) Live Update fallback without firing a Heads-Up banner.
 
 ## Queue and restoration
 
@@ -20,7 +21,7 @@ ColorOS still receives one stable capsule notification ID. Up to eight source ev
 
 Opening the source, copying an OTP, replying, forwarding a source action, source-notification removal, or the selected visible timeout consumes that event and immediately republishes the next valid winner. Ordinary mirrored messages remain eligible for restoration for the configured display duration. Updating the same source notification key replaces its existing queue entry instead of creating a duplicate. On listener reconnection, recent still-active source notifications are normalized again to rebuild the queue.
 
-If a source notification exposes no action, FluidCapsule adds a local `关闭` action with a distinct trash icon even when it also adds an app-specific action such as `打开回复`. It asks the connected notification-listener service to dismiss the source notification by its Android notification key, consumes the current capsule event, and restores the next queued event. If the source is already gone or Android rejects cancellation, the capsule still closes normally.
+If a source notification exposes no action, FluidCapsule adds a local `关闭` action with a clean close icon even when it also adds an app-specific action such as `打开回复`. It asks the connected notification-listener service to dismiss the source notification by its Android notification key, consumes the current capsule event, and restores the next queued event. If the source is already gone or Android rejects cancellation, the capsule still closes normally.
 
 ## Source action forwarding
 

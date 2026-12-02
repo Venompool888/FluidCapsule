@@ -5,6 +5,7 @@ import android.content.Context
 object UserSettings {
     private const val PREFS = "settings"
     private const val KEY_SHOW_OTP_DIRECTLY = "show_otp_directly"
+    private const val KEY_OTP_OVERLAY_ENABLED = "otp_overlay_enabled"
     private const val KEY_MASK_OTP_CLIPBOARD_PREVIEW = "mask_otp_clipboard_preview"
     private const val KEY_SHOW_WHITELIST_CONTENT = "show_whitelist_content"
     private const val KEY_KEEP_ALIVE_ENABLED = "keep_alive_enabled"
@@ -48,6 +49,17 @@ object UserSettings {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_SHOW_OTP_DIRECTLY, enabled)
+            .apply()
+    }
+
+    fun otpOverlayEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_OTP_OVERLAY_ENABLED, false)
+
+    fun setOtpOverlayEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_OTP_OVERLAY_ENABLED, enabled)
             .apply()
     }
 

@@ -33,6 +33,9 @@ internal class CapsuleQueueReducer(
         return current(now)
     }
 
+    fun containsEvent(eventId: String): Boolean =
+        entries.values.any { it.event.eventId == eventId }
+
     fun current(now: Long): CapsuleEvent? {
         purgeExpired(now)
         return entries.values.maxWithOrNull(

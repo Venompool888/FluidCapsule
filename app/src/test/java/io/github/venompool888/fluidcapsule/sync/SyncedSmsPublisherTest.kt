@@ -76,4 +76,17 @@ class SyncedSmsPublisherTest {
         assertEquals(CapsulePrivacy.SHOW_FULL, SyncedSmsPublisher.capsule("source:131",
             sms("Your verification code is 482913"), RulePack.EMPTY, hidden.copy(showOtpDirectly = true))!!.privacy)
     }
+
+    @Test fun longAndMultilineOrdinarySmsUseConciseChipAndExpandedBody() {
+        val longSms = SyncedSmsPublisher.capsule(
+            "source:132",
+            sms("第一行通知内容较长\n第二行补充说明"),
+            RulePack.EMPTY,
+            display,
+        )!!
+        assertEquals("第一行通知内容", longSms.shortText)
+        assertEquals("第一行通知内容较长 第二行补充说明", longSms.body)
+        assertEquals("第一行通知内容较长\n第二行补充说明", longSms.expandedBody)
+        assertEquals(display.now, longSms.sourcePostedAtMillis)
+    }
 }

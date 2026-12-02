@@ -1,5 +1,6 @@
 package io.github.venompool888.fluidcapsule.ui.components
 
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -67,6 +68,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 enum class StatusTone {
     PRIMARY,
@@ -84,13 +86,42 @@ data class RuleChipSpec(
     val warning: Boolean = false,
 )
 
-object AppIconCache {
-    private val cache = LruCache<String, ImageBitmap>(96)
+internal const val DEFAULT_APP_ICON_BITMAP_SIZE_PX = 160
 
-    fun get(packageName: String): ImageBitmap? = synchronized(cache) { cache.get(packageName) }
+internal data class CachedAppIcon(
+    val bitmap: ImageBitmap,
+    val isAdaptive: Boolean,
+)
 
-    fun put(packageName: String, bitmap: ImageBitmap) {
-        synchronized(cache) { cache.put(packageName, bitmap) }
+internal fun resolveAppIconBitmapDimensions(
+    intrinsicWidth: Int,
+    intrinsicHeight: Int,
+    targetSizePx: Int = DEFAULT_APP_ICON_BITMAP_SIZE_PX,
+): Pair<Int, Int> {
+    val safeTarget = targetSizePx.coerceIn(64, 256)
+    if (intrinsicWidth <= 0 || intrinsicHeight <= 0 || intrinsicWidth == intrinsicHeight) {
+        return safeTarget to safeTarget
+    }
+    return if (intrinsicWidth > intrinsicHeight) {
+        val scaledHeight = (safeTarget * intrinsicHeight.toFloat() / intrinsicWidth)
+            .roundToInt()
+            .coerceAtLeast(1)
+        safeTarget to scaledHeight
+    } else {
+        val scaledWidth = (safeTarget * intrinsicWidth.toFloat() / intrinsicHeight)
+            .roundToInt()
+            .coerceAtLeast(1)
+        scaledWidth to safeTarget
+    }
+}
+
+internal object AppIconCache {
+    private val cache = LruCache<String, CachedAppIcon>(96)
+
+    fun get(packageName: String): CachedAppIcon? = synchronized(cache) { cache.get(packageName) }
+
+    fun put(packageName: String, icon: CachedAppIcon) {
+        synchronized(cache) { cache.put(packageName, icon) }
     }
 }
 
@@ -152,6 +183,33 @@ fun summarizeRuleChips(rule: AppRule, otpOnly: Boolean): List<RuleChipSpec> {
         chips += RuleChipSpec(label = "不记历史", warning = true)
     }
     return chips
+}
+
+fun summarizeRuleInline(rule: AppRule, otpOnly: Boolean): String {
+    val parts = buildList {
+        if (otpOnly) add("仅识别验证码")
+        if (rule.ttlMinutes > 0) add("${rule.ttlMinutes} 分钟")
+        when (rule.priority.coerceIn(-1, 1)) {
+            1 -> add("高优先级")
+            -1 -> add("低优先级")
+        }
+        when (rule.contentMode) {
+            AppRule.CONTENT_SHOW -> add("始终显示正文")
+            AppRule.CONTENT_HIDE -> add("始终隐藏正文")
+        }
+        if (rule.maxBodyChars != AppRule.DEFAULT_MAX_BODY_CHARS) {
+            add("上限 ${rule.maxBodyChars} 字")
+        }
+        val includeCount = AppRule.keywordList(rule.includeKeywords).size
+        val excludeCount = AppRule.keywordList(rule.excludeKeywords).size
+        when {
+            includeCount > 0 && excludeCount > 0 -> add("关键词 含$includeCount/排$excludeCount")
+            includeCount > 0 -> add("含词 $includeCount")
+            excludeCount > 0 -> add("排词 $excludeCount")
+        }
+        if (!rule.recordHistory) add("不记历史")
+    }
+    return if (parts.isEmpty()) "默认规则 · 点击配置" else parts.joinToString(" · ")
 }
 
 @Composable
@@ -220,21 +278,38 @@ fun AppIconBadge(
     cornerRadius: Dp = 14.dp,
 ) {
     val context = LocalContext.current
-    var bitmap by remember(packageName) { mutableStateOf(AppIconCache.get(packageName)) }
+    var cachedIcon by remember(packageName) { mutableStateOf(AppIconCache.get(packageName)) }
+    var loadFinished by remember(packageName) {
+        mutableStateOf(cachedIcon != null || packageName.isBlank())
+    }
 
     LaunchedEffect(packageName) {
-        if (bitmap == null && packageName.isNotBlank()) {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    val drawable = context.packageManager.getApplicationIcon(packageName)
-                    val width = drawable.intrinsicWidth.takeIf { it in 1..144 } ?: 96
-                    val height = drawable.intrinsicHeight.takeIf { it in 1..144 } ?: 96
-                    drawable.toBitmap(width = width, height = height).asImageBitmap()
-                }.getOrNull()
-            }
-            if (loaded != null) {
-                AppIconCache.put(packageName, loaded)
-                bitmap = loaded
+        if (cachedIcon == null && packageName.isNotBlank()) {
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val drawable = context.packageManager.getApplicationIcon(packageName)
+                        val isAdaptive = drawable is AdaptiveIconDrawable
+                        val (width, height) = if (isAdaptive) {
+                            DEFAULT_APP_ICON_BITMAP_SIZE_PX to DEFAULT_APP_ICON_BITMAP_SIZE_PX
+                        } else {
+                            resolveAppIconBitmapDimensions(
+                                intrinsicWidth = drawable.intrinsicWidth,
+                                intrinsicHeight = drawable.intrinsicHeight,
+                            )
+                        }
+                        CachedAppIcon(
+                            bitmap = drawable.toBitmap(width = width, height = height).asImageBitmap(),
+                            isAdaptive = isAdaptive,
+                        )
+                    }.getOrNull()
+                }
+                if (loaded != null) {
+                    AppIconCache.put(packageName, loaded)
+                    cachedIcon = loaded
+                }
+            } finally {
+                loadFinished = true
             }
         }
     }
@@ -244,35 +319,54 @@ fun AppIconBadge(
         ?: packageName.trim().firstOrNull()?.uppercaseChar()?.toString()
         ?: "?"
     val accessibleName = label.ifBlank { packageName }
+    val currentIcon = cachedIcon
 
-    Surface(
-        modifier = modifier.size(size),
-        shape = shape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-    ) {
-        val currentBitmap = bitmap
-        if (currentBitmap != null) {
-            Image(
-                bitmap = currentBitmap,
-                contentDescription = accessibleName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape),
-            )
-        } else {
+    when {
+        currentIcon != null -> {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .semantics { contentDescription = accessibleName },
+                modifier = modifier.size(size),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                Image(
+                    bitmap = currentIcon.bitmap,
+                    contentDescription = accessibleName,
+                    contentScale = ContentScale.Fit,
+                    modifier = if (currentIcon.isAdaptive) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .clip(shape)
+                    },
                 )
+            }
+        }
+        !loadFinished -> {
+            Box(
+                modifier = modifier
+                    .size(size)
+                    .semantics { contentDescription = accessibleName },
+            )
+        }
+        else -> {
+            Surface(
+                modifier = modifier.size(size),
+                shape = shape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = accessibleName },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = initial,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
             }
         }
     }

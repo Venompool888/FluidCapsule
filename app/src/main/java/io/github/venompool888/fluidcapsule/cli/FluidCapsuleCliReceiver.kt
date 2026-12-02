@@ -101,6 +101,9 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
         "set-show-otp-directly" -> setBoolean(context, command, intent) {
             UserSettings.setShowOtpDirectly(context, it)
         }
+        "set-otp-overlay" -> setBoolean(context, command, intent) {
+            UserSettings.setOtpOverlayEnabled(context, it)
+        }
         "set-mask-clipboard" -> setBoolean(context, command, intent) {
             UserSettings.setMaskOtpClipboardPreview(context, it)
         }
@@ -195,8 +198,10 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
                 if (Build.VERSION.SDK_INT >= 36) notificationManager.canPostPromotedNotifications() else JSONObject.NULL,
             )
             .put("ignoringBatteryOptimizations", powerManager.isIgnoringBatteryOptimizations(context.packageName))
+            .put("overlayPermissionGranted", Settings.canDrawOverlays(context))
             .put("keepAliveRequested", UserSettings.keepAliveEnabled(context))
             .put("showOtpDirectly", UserSettings.showOtpDirectly(context))
+            .put("otpOverlayEnabled", UserSettings.otpOverlayEnabled(context))
             .put("maskClipboardPreview", UserSettings.maskOtpClipboardPreview(context))
             .put("showWhitelistContent", UserSettings.showWhitelistContent(context))
             .put("displayDurationMinutes", UserSettings.capsuleDisplayDurationMinutes(context))

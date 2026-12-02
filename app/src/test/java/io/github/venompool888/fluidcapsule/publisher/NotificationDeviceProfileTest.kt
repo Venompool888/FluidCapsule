@@ -16,30 +16,49 @@ class NotificationDeviceProfileTest {
             val profile = NotificationDeviceProfile.detect(maker, brand, model)
             assertEquals(NotificationDeviceProfile.OPPO, profile)
             assertFalse(profile.preferSourceSmallIcon)
+            assertTrue(profile.forceProgressStyleForAlerts)
         }
     }
 
     @Test
-    fun pixelModelsEnableSourceIconPresentation() {
+    fun pixelModelsEnableSourceIconPresentationWithoutForcedAlertProgress() {
         listOf("Pixel", "Pixel 9", "Pixel 11 Pro XL", "Pixel Fold", " pixel 10 ")
             .forEach { model ->
                 val profile = NotificationDeviceProfile.detect("Google", "google", model)
                 assertEquals(NotificationDeviceProfile.PIXEL, profile)
                 assertTrue(profile.preferSourceSmallIcon)
+                assertFalse(profile.forceProgressStyleForAlerts)
             }
     }
 
     @Test
-    fun otherDevicesDoNotInheritPixelOverrides() {
+    fun samsungModelsEnableSourceIconPresentationWithoutForcedAlertProgress() {
+        listOf(
+            Triple("samsung", "samsung", "SM-S948B"),
+            Triple("samsung", "samsung", "SM-S938B"),
+            Triple("Samsung", "Samsung", "Galaxy S25 Ultra"),
+            Triple("unknown", " samsung ", "SM-F956B"),
+            Triple("Samsung", "samsung", "Pixel 11 Pro XL"),
+        ).forEach { (maker, brand, model) ->
+            val profile = NotificationDeviceProfile.detect(maker, brand, model)
+            assertEquals(NotificationDeviceProfile.SAMSUNG, profile)
+            assertTrue(profile.preferSourceSmallIcon)
+            assertFalse(profile.forceProgressStyleForAlerts)
+        }
+    }
+
+    @Test
+    fun otherDevicesDoNotInheritPixelOrOppoOverrides() {
         listOf(
             Triple("Google", "google", "Nexus 6P"),
-            Triple("Samsung", "samsung", "Pixel 11 Pro XL"),
             Triple("OnePlus", "OnePlus", "CPH2609"),
+            Triple("Xiaomi", "Redmi", "24117RK2CC"),
             Triple("", "", ""),
         ).forEach { (maker, brand, model) ->
             val profile = NotificationDeviceProfile.detect(maker, brand, model)
             assertEquals(NotificationDeviceProfile.DEFAULT, profile)
             assertFalse(profile.preferSourceSmallIcon)
+            assertFalse(profile.forceProgressStyleForAlerts)
         }
     }
 }

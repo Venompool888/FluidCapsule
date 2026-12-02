@@ -43,6 +43,8 @@ class UiStateModelsTest {
         assertTrue(ready.listenerReady)
         assertEquals(SystemHealthState.CORE_CHECK_COUNT, ready.coreReadyCount)
         assertTrue(ready.isAllCoreReady)
+        assertFalse(ready.overlayPermissionGranted)
+        assertEquals(SystemHealthState.CORE_CHECK_COUNT, ready.copy(overlayPermissionGranted = true).coreReadyCount)
     }
 
     @Test

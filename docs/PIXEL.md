@@ -34,3 +34,11 @@ Pixel 的原生实时通知弹窗将发布应用的启动图标放在左侧，�
 
 公开的实时通知样式约束见 [Android Live Updates 文档](https://developer.android.com/develop/ui/views/notifications/live-update)。
 不要为改变图标直接替换为不符合提升条件的自定义通知模板。
+
+## 2026-11-28：原生视觉与样式升级
+
+- **来源强调色与品牌色**：`NotificationNormalizer` 透传来源通知的 `notification.color`，无来源色时回退至流体胶囊品牌青色（`#0A9188`），通过 `setColor(...)` 同步作用于主通知、锁屏隐私版以及保活/云同步前台服务，且严格不调用 `setColorized(true)` 以保持 Live Update 提升资格。
+- **移除验证码/验证请求的假进度条**：仅在 OPPO（`forceProgressStyleForAlerts = true`）保留兼容用的 `ProgressStyle`，Pixel 上验证码与验证请求改用干净的 Standard 或 `BigTextStyle` 模板，同时保持 `hasPromotableCharacteristics() == true`（API 37+ 额外调用 `setRequestPromotedOngoing(true)`）。
+- **真实进度与多行展开**：真实进度事件（如美团订单、LocalSend）使用带品牌色 `ProgressStyle.Segment` 或 `setProgressIndeterminate(true)`；长正文与累计多条消息使用可提升的 `BigTextStyle`，单行 `contentText` 与 ≤ 7 字符芯片短文本保持状态栏紧凑。
+- **时间戳、抢占弹窗与语义图标**：开启 `setWhen(sourcePostedAtMillis)` + `setShowWhen(true)`；仅同 `eventId` 更新设置 `onlyAlertOnce = true`，新事件抢占 ID `2001` 时设为 `false`；替换复用图标为专属 Material Rounded 矢量图标（`ic_capsule`、`ic_open_in_new`、`ic_mail`、`ic_message`、`ic_reply`、`ic_close`），并为保活与短信云同步前台服务在 Pixel 上同样添加 `android.app.preferSmallIcon=true`。
+- **验证码悬浮胶囊与系统弹窗去重**：解锁亮屏且展示顶部一键复制验证码悬浮胶囊（`OtpCapsuleOverlayController`）时，优先通过已开启的 `KeepAliveAccessibilityService` 在 `TYPE_ACCESSIBILITY_OVERLAY` 层绘制贴顶围绕摄像头的纯黑灵动岛（左右对称布局，左翼显示来源图标与标签、中间避开摄像头挖孔、右翼显示验证码与复制图标，且不触发系统的「正在其他应用上层显示」通知；未开启无障碍时回退至 `TYPE_APPLICATION_OVERLAY`）。灵动岛激活期间完全互斥延迟发布系统 Live Update；点击复制或上滑关闭会直接消费该验证码（不落下系统胶囊）；仅 12 秒超时未操作时才经静默渠道 `capsule_events_quiet`（`IMPORTANCE_DEFAULT`，无重复 Heads-Up 横幅）静默兜底保留。锁屏或息屏时则直接走 `capsule_events`（`IMPORTANCE_HIGH`）。
