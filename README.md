@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="design/material-icon-v1/icon-fluidcapsule-b1-preview.png" width="160" alt="FluidCapsule Logo">
+  <img src="design/material-icon-v1/icon-fluidcapsule-b4-preview.png" width="160" alt="FluidCapsule Logo">
 </p>
 
 <h1 align="center">流体胶囊 · FluidCapsule</h1>
