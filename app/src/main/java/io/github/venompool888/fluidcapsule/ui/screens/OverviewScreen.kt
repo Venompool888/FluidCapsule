@@ -1,5 +1,8 @@
 package io.github.venompool888.fluidcapsule.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +37,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +62,7 @@ import io.github.venompool888.fluidcapsule.ui.state.RuleSubscriptionUiState
 import io.github.venompool888.fluidcapsule.ui.state.SettingsUiState
 import io.github.venompool888.fluidcapsule.ui.state.SyncSummaryState
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthState
+import io.github.venompool888.fluidcapsule.ui.theme.FluidBrandPalette
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
 
 @Composable
@@ -94,48 +102,79 @@ fun OverviewScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Scrollable brand header row (non-sticky)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        // P2 Fluid Ribbon Brand Hero Card
+        val isDarkSurface = scheme.surface.luminance() < 0.5f
+        val heroAlpha = if (isDarkSurface) 0.22f else 0.12f
+        val heroBrush = Brush.linearGradient(
+            colors = listOf(
+                FluidBrandPalette.Indigo.copy(alpha = heroAlpha),
+                FluidBrandPalette.Sky.copy(alpha = heroAlpha),
+                FluidBrandPalette.Violet.copy(alpha = heroAlpha),
+            ),
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = scheme.surfaceContainerLow,
+            border = BorderStroke(
+                width = 1.dp,
+                color = FluidBrandPalette.Indigo.copy(alpha = if (isDarkSurface) 0.30f else 0.16f),
+            ),
         ) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(heroBrush)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Surface(
-                    modifier = Modifier.size(36.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    color = scheme.primary,
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_capsule),
+                    Surface(
+                        modifier = Modifier.size(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = FluidBrandPalette.TileBackground,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_foreground),
                             contentDescription = "流体胶囊图标",
-                            tint = scheme.onPrimary,
-                            modifier = Modifier.size(20.dp),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(scaleX = 1.48f, scaleY = 1.48f),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "流体胶囊",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "ColorOS · Pixel · One UI",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Text(
-                    text = "流体胶囊",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                Spacer(modifier = Modifier.width(8.dp))
+                StatusBadge(
+                    text = when {
+                        coreReady -> "运行正常"
+                        cloudHealthy -> "云同步就绪"
+                        else -> "待授权 · ${healthState.coreReadyCount}/${SystemHealthState.CORE_CHECK_COUNT}"
+                    },
+                    tone = if (coreReady || cloudHealthy) StatusTone.SUCCESS else StatusTone.WARNING,
+                    leadingDot = true,
                 )
             }
-            StatusBadge(
-                text = when {
-                    coreReady -> "运行正常"
-                    cloudHealthy -> "云同步就绪"
-                    else -> "待授权 · ${healthState.coreReadyCount}/${SystemHealthState.CORE_CHECK_COUNT}"
-                },
-                tone = if (coreReady || cloudHealthy) StatusTone.SUCCESS else StatusTone.WARNING,
-                leadingDot = true,
-            )
         }
 
         // Compact single-row status/permission banner when any local core check is incomplete
