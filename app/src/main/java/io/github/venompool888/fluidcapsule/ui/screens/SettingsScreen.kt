@@ -1,6 +1,7 @@
 package io.github.venompool888.fluidcapsule.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +77,7 @@ import io.github.venompool888.fluidcapsule.ui.state.SettingsUiState
 import io.github.venompool888.fluidcapsule.ui.state.SyncSummaryState
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthChecker
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthState
+import io.github.venompool888.fluidcapsule.ui.theme.FluidBrandPalette
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
 import kotlin.math.roundToInt
 
@@ -134,10 +136,34 @@ fun SettingsScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 1. 外观与 Material You
+        // 1. 外观与主题配色
         SectionLabel(
-            title = "外观与 Material You",
-            subtitle = "选择应用外观，不会修改手机的系统主题",
+            title = "外观与主题配色",
+            subtitle = "默认使用流体胶囊三彩品牌配色，不会修改手机系统主题",
+            trailing = if (!settingsState.dynamicColorEnabled) {
+                {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(
+                            FluidBrandPalette.Indigo,
+                            FluidBrandPalette.Sky,
+                            FluidBrandPalette.Violet,
+                            FluidBrandPalette.Mint,
+                        ).forEach { swatch ->
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch),
+                            )
+                        }
+                    }
+                }
+            } else {
+                null
+            },
         )
         TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
             val themeChoices = listOf(
@@ -174,7 +200,7 @@ fun SettingsScreen(
             )
             SettingSwitchRow(
                 title = "跟随壁纸动态取色",
-                summary = "启用系统 Material You 动态色彩；关闭后使用流体青品牌配色",
+                summary = "开启后改用系统壁纸 Material You 取色；默认关闭以保持品牌三彩配色",
                 checked = settingsState.dynamicColorEnabled,
                 onCheckedChange = onToggleDynamicColor,
             )
@@ -316,6 +342,7 @@ fun SettingsScreen(
             onClick = onOpenSyncSettings,
             shape = RoundedCornerShape(22.dp),
             color = scheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.40f)),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -548,6 +575,7 @@ fun SettingsScreen(
             onClick = onOpenGitHubRepository,
             shape = RoundedCornerShape(22.dp),
             color = scheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.40f)),
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),

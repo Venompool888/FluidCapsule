@@ -2,6 +2,7 @@ package io.github.venompool888.fluidcapsule.ui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -228,8 +229,8 @@ fun AppsAndRulesContent(
                             Surface(
                                 onClick = onOpenRuleSheet,
                                 shape = CircleShape,
-                                color = scheme.secondaryContainer,
-                                contentColor = scheme.onSecondaryContainer,
+                                color = scheme.tertiaryContainer,
+                                contentColor = scheme.onTertiaryContainer,
                                 modifier = Modifier.testTag("rule_subscription_pill"),
                             ) {
                                 Row(
@@ -420,12 +421,20 @@ private fun SmsRulesCompactCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Sms,
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
+            Surface(
+                modifier = Modifier.size(34.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = scheme.primaryContainer,
+                contentColor = scheme.primary,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sms,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "默认短信 · $smsName",
@@ -457,12 +466,20 @@ private fun SmsRulesCompactCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CloudSync,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
+                Surface(
+                    modifier = Modifier.size(34.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = scheme.secondaryContainer,
+                    contentColor = scheme.secondary,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudSync,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "云同步短信规则",
@@ -595,6 +612,7 @@ private fun AppWhitelistItemCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             color = scheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
         ) {
             rowContent()
         }

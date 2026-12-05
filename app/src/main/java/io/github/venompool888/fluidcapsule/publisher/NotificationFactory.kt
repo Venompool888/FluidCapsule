@@ -28,8 +28,8 @@ internal object NotificationFactory {
     const val KEEP_ALIVE_CHANNEL_ID = "keep_alive"
     const val CAPSULE_NOTIFICATION_ID = 2001
     const val KEEP_ALIVE_NOTIFICATION_ID = 1001
-    /** FluidCapsule brand teal primary from UiPalette (#0A9188). */
-    const val DEFAULT_ACCENT_COLOR: Int = 0xFF0A9188.toInt()
+    /** FluidCapsule brand Fluid Indigo primary (#3253FF). */
+    const val DEFAULT_ACCENT_COLOR: Int = 0xFF3253FF.toInt()
     const val BIG_TEXT_THRESHOLD_CHARS = 48
 
     fun resolveAccentColor(accentColor: Int): Int =

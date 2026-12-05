@@ -245,7 +245,7 @@ fun configureEdgeToEdgeForTheme(activity: ComponentActivity, isDark: Boolean) {
 @Composable
 fun FluidCapsuleTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val isDark = resolveDarkTheme(themeMode)

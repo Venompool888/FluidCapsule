@@ -2,6 +2,7 @@ package io.github.venompool888.fluidcapsule.ui.components
 
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -252,12 +253,17 @@ fun TonalSectionCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape: Shape = RoundedCornerShape(22.dp),
     contentPadding: PaddingValues = PaddingValues(16.dp),
+    border: BorderStroke? = BorderStroke(
+        width = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+    ),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
         color = containerColor,
+        border = border,
         tonalElevation = 0.dp,
     ) {
         Column(

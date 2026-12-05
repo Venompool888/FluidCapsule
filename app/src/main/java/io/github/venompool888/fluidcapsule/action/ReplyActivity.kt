@@ -381,31 +381,31 @@ class ReplyActivity : Activity() {
     ) {
         companion object {
             fun light(accent: Int) = Palette(
-                surface = Color.rgb(250, 251, 252),
-                primaryText = Color.rgb(24, 27, 31),
-                secondaryText = Color.rgb(103, 111, 121),
+                surface = Color.rgb(245, 247, 255),
+                primaryText = Color.rgb(20, 28, 50),
+                secondaryText = Color.rgb(67, 78, 107),
                 hintText = Color.rgb(142, 149, 158),
                 handle = Color.rgb(211, 215, 220),
-                controlFill = Color.rgb(238, 241, 244),
-                inputFill = Color.rgb(244, 246, 248),
-                inputStroke = Color.rgb(220, 225, 230),
+                controlFill = Color.rgb(237, 241, 255),
+                inputFill = Color.rgb(255, 255, 255),
+                inputStroke = Color.rgb(199, 208, 232),
                 accent = accent,
-                accentSoft = blend(accent, Color.rgb(250, 251, 252), 0.18f),
+                accentSoft = blend(accent, Color.rgb(245, 247, 255), 0.18f),
                 disabledFill = Color.rgb(226, 230, 233),
                 disabledText = Color.rgb(153, 160, 167),
             )
 
             fun dark(accent: Int) = Palette(
-                surface = Color.rgb(28, 30, 34),
-                primaryText = Color.rgb(242, 244, 246),
-                secondaryText = Color.rgb(168, 174, 182),
+                surface = Color.rgb(19, 27, 45),
+                primaryText = Color.rgb(228, 233, 250),
+                secondaryText = Color.rgb(188, 198, 227),
                 hintText = Color.rgb(132, 139, 148),
                 handle = Color.rgb(78, 82, 88),
-                controlFill = Color.rgb(47, 50, 56),
-                inputFill = Color.rgb(39, 42, 47),
-                inputStroke = Color.rgb(68, 73, 80),
+                controlFill = Color.rgb(32, 43, 69),
+                inputFill = Color.rgb(24, 34, 56),
+                inputStroke = Color.rgb(50, 64, 96),
                 accent = accent,
-                accentSoft = blend(accent, Color.rgb(28, 30, 34), 0.30f),
+                accentSoft = blend(accent, Color.rgb(19, 27, 45), 0.30f),
                 disabledFill = Color.rgb(55, 59, 65),
                 disabledText = Color.rgb(111, 117, 125),
             )
@@ -427,6 +427,6 @@ class ReplyActivity : Activity() {
         const val EXTRA_EVENT_ID = "event_id"
         const val EXTRA_ORIGINAL_MESSAGE = "original_message"
         const val EXTRA_SMART_REPLIES = "smart_replies"
-        private val DEFAULT_ACCENT = Color.rgb(0, 122, 112)
+        private val DEFAULT_ACCENT = Color.rgb(50, 83, 255)
     }
 }

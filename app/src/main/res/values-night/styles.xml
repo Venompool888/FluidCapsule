@@ -8,8 +8,8 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:colorAccent">#5DDCD0</item>
-        <item name="android:windowBackground">#0B1117</item>
+        <item name="android:colorAccent">#93AEFF</item>
+        <item name="android:windowBackground">#0A0F1A</item>
         <item name="android:windowDisablePreview">true</item>
     </style>
 
@@ -17,7 +17,7 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:colorAccent">#5DDCD0</item>
+        <item name="android:colorAccent">#93AEFF</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowNoTitle">true</item>

@@ -48,8 +48,8 @@ internal object OtpCapsuleOverlayController {
     private const val COPY_CONFIRM_HOLD_MS = 850L
     private const val ENTER_DURATION_MS = 260L
     private const val EXIT_DURATION_MS = 180L
-    private const val EMERALD_SUCCESS_COLOR = 0xFF14965B.toInt()
-    private const val ISLAND_COPY_MINT = 0xFF6EE7B7.toInt()
+    private const val EMERALD_SUCCESS_COLOR = 0xFF0F7E6A.toInt()
+    private const val ISLAND_COPY_MINT = 0xFF2AD4B8.toInt()
     private const val PITCH_BLACK = 0xFF000000.toInt()
     private const val ISLAND_STROKE_COLOR = 0x29FFFFFF
     private const val ISLAND_RIPPLE_COLOR = 0x26FFFFFF
@@ -865,19 +865,19 @@ internal object OtpCapsuleOverlayController {
             Configuration.UI_MODE_NIGHT_YES
         return if (isNight) {
             PillPalette(
-                surfaceColor = 0xED181B20.toInt(),
+                surfaceColor = 0xED131B2D.toInt(),
                 strokeColor = 0x29FFFFFF,
-                primaryTextColor = 0xFFF4F6F8.toInt(),
-                secondaryTextColor = 0xB8CFD8E0.toInt(),
+                primaryTextColor = 0xFFE4E9FA.toInt(),
+                secondaryTextColor = 0xB8BCC6E3.toInt(),
                 rippleColor = 0x24FFFFFF,
                 chipInkColor = blendColor(accentColor, Color.WHITE, 0.58f),
             )
         } else {
             PillPalette(
-                surfaceColor = 0xF8FBFDFD.toInt(),
+                surfaceColor = 0xF8F5F7FF.toInt(),
                 strokeColor = 0x1A000000,
-                primaryTextColor = 0xFF14191D.toInt(),
-                secondaryTextColor = 0x9E4A5660.toInt(),
+                primaryTextColor = 0xFF141C32.toInt(),
+                secondaryTextColor = 0xA6434E6B.toInt(),
                 rippleColor = 0x14000000,
                 chipInkColor = darkenIfLight(accentColor),
             )

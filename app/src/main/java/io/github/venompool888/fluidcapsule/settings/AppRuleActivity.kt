@@ -91,7 +91,7 @@ import kotlin.math.roundToInt
 class AppRuleActivity : ComponentActivity() {
     private lateinit var sourcePackage: String
     private var themeModeState by mutableStateOf(ThemeMode.SYSTEM)
-    private var dynamicColorState by mutableStateOf(true)
+    private var dynamicColorState by mutableStateOf(false)
     private var globalDurationState by mutableIntStateOf(CapsuleDisplayDuration.defaultMinutes)
     private var globalHistoryEnabledState by mutableStateOf(false)
     private var globalShowWhitelistContentState by mutableStateOf(true)

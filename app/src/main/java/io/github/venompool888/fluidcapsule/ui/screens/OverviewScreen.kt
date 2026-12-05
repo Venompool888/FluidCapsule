@@ -318,6 +318,7 @@ fun OverviewScreen(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             color = scheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.42f)),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -395,11 +396,24 @@ private fun QuickOverviewTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val semantic = FluidTheme.semanticColors
+    val (iconContainer, iconTint) = when (tone) {
+        StatusTone.PRIMARY -> scheme.primaryContainer to scheme.primary
+        StatusTone.SECONDARY -> scheme.secondaryContainer to scheme.secondary
+        StatusTone.TERTIARY -> scheme.tertiaryContainer to scheme.tertiary
+        StatusTone.SUCCESS -> semantic.successContainer to semantic.success
+        StatusTone.WARNING -> semantic.warningContainer to semantic.warning
+        StatusTone.ERROR -> scheme.errorContainer to scheme.error
+        StatusTone.NEUTRAL -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
+    }
+
     Surface(
         modifier = modifier,
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.42f)),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -410,23 +424,31 @@ private fun QuickOverviewTile(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
+                Surface(
+                    modifier = Modifier.size(34.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = iconContainer,
+                    contentColor = iconTint,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 StatusBadge(text = value, tone = tone)
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = scheme.onSurface,
             )
             Text(
                 text = supporting,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -197,7 +197,7 @@ data class HistoryUiState(
 
 data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColorEnabled: Boolean = true,
+    val dynamicColorEnabled: Boolean = false,
     val capsuleDurationMinutes: Int = 5,
     val showOtpDirectly: Boolean = true,
     val otpOverlayEnabled: Boolean = false,

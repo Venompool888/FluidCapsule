@@ -6,6 +6,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +78,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -101,6 +105,7 @@ import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
 import io.github.venompool888.fluidcapsule.ui.state.HistoryDecisionFilter
 import io.github.venompool888.fluidcapsule.ui.state.HistorySortMode
 import io.github.venompool888.fluidcapsule.ui.state.HistoryUiState
+import io.github.venompool888.fluidcapsule.ui.theme.FluidBrandPalette
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -151,13 +156,29 @@ fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "history_top_card") {
-            TonalSectionCard(
-                containerColor = scheme.surfaceContainerLow,
+            val isDarkSurface = scheme.surface.luminance() < 0.5f
+            val heroAlpha = if (isDarkSurface) 0.18f else 0.10f
+            val heroBrush = Brush.linearGradient(
+                colors = listOf(
+                    FluidBrandPalette.Indigo.copy(alpha = heroAlpha),
+                    FluidBrandPalette.Sky.copy(alpha = heroAlpha),
+                    FluidBrandPalette.Violet.copy(alpha = heroAlpha),
+                ),
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(14.dp),
+                color = scheme.surfaceContainerLow,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = FluidBrandPalette.Indigo.copy(alpha = if (isDarkSurface) 0.28f else 0.14f),
+                ),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(heroBrush)
+                        .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

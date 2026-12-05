@@ -292,7 +292,7 @@ class OtpOverlayPolicyTest {
 
     private fun baseOtpEvent(
         privacy: CapsulePrivacy = CapsulePrivacy.SHOW_FULL,
-        accentColor: Int = 0xFF0A9188.toInt(),
+        accentColor: Int = NotificationFactory.DEFAULT_ACCENT_COLOR,
         expiresAtMillis: Long = 301_000L,
         sourceLabel: String? = "银行短信",
     ) = CapsuleEvent(

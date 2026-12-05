@@ -129,7 +129,7 @@ class SyncSettingsActivity : ComponentActivity() {
     private val snackbarHostState = SnackbarHostState()
 
     private var themeModeState by mutableStateOf(ThemeMode.SYSTEM)
-    private var dynamicColorState by mutableStateOf(true)
+    private var dynamicColorState by mutableStateOf(false)
 
     private var snapshotState by mutableStateOf(SyncUiSnapshot())
     private var syncedSmsRuleState by mutableStateOf(AppRule())
