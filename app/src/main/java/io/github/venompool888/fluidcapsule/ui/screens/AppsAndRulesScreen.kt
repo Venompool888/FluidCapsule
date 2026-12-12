@@ -8,13 +8,9 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -92,10 +88,11 @@ import io.github.venompool888.fluidcapsule.ui.state.AppEntryUi
 import io.github.venompool888.fluidcapsule.ui.state.AppFilter
 import io.github.venompool888.fluidcapsule.ui.state.AppsUiState
 import io.github.venompool888.fluidcapsule.ui.state.RuleSubscriptionUiState
-import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
-import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
-import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
+import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.pressScale
+import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 
 @Composable
 fun AppsAndRulesScreen(
@@ -155,6 +152,7 @@ fun AppsAndRulesContent(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotion()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val visibleEntries = appsState.visibleEntries
     val isUnfiltered = appsState.searchQuery.isBlank() && appsState.filter == AppFilter.ALL
@@ -197,15 +195,23 @@ fun AppsAndRulesContent(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = if (isUnfiltered) {
-                                    "已启用 ${appsState.selectedCount} 个应用"
-                                } else {
-                                    "显示 ${visibleEntries.size} 个匹配应用"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
+                            if (isUnfiltered) {
+                                RollingNumberText(
+                                    number = appsState.selectedCount,
+                                    prefix = "已启用 ",
+                                    suffix = " 个应用",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            } else {
+                                RollingNumberText(
+                                    number = visibleEntries.size,
+                                    prefix = "显示 ",
+                                    suffix = " 个匹配应用",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                     RefreshingIconButton(
@@ -222,16 +228,30 @@ fun AppsAndRulesContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = when {
-                            appsState.isInitialLoading && appsState.entries.isEmpty() -> "正在加载应用…"
-                            isUnfiltered -> "已启用 ${appsState.selectedCount} 个应用"
-                            else -> "显示 ${visibleEntries.size} 个匹配应用"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurfaceVariant,
-                    )
+                    when {
+                        appsState.isInitialLoading && appsState.entries.isEmpty() -> Text(
+                            text = "正在加载应用…",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        isUnfiltered -> RollingNumberText(
+                            number = appsState.selectedCount,
+                            prefix = "已启用 ",
+                            suffix = " 个应用",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        else -> RollingNumberText(
+                            number = visibleEntries.size,
+                            prefix = "显示 ",
+                            suffix = " 个匹配应用",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -250,7 +270,7 @@ fun AppsAndRulesContent(
                                 color = scheme.tertiaryContainer,
                                 contentColor = scheme.onTertiaryContainer,
                                 modifier = Modifier
-                                    .tactilePressScale(pillInteraction, pressedScale = 0.98f)
+                                    .pressScale(pillInteraction)
                                     .testTag("rule_subscription_pill"),
                             ) {
                                 Row(
@@ -310,7 +330,11 @@ fun AppsAndRulesContent(
                     shape = CircleShape,
                 )
 
-                AnimatedVisibility(visible = appsState.isRefreshing) {
+                AnimatedVisibility(
+                    visible = appsState.isRefreshing,
+                    enter = Motion.expandVerticalEnter(reducedMotion),
+                    exit = Motion.shrinkVerticalExit(reducedMotion),
+                ) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
 
@@ -369,16 +393,23 @@ fun AppsAndRulesContent(
         }
 
         item(key = "apps_list_header") {
-            Text(
-                text = if (isUnfiltered) {
-                    "应用列表 · 启用后可点右侧微调规则"
-                } else {
-                    "匹配结果 (${visibleEntries.size})"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+            if (isUnfiltered) {
+                Text(
+                    text = "应用列表 · 启用后可点右侧微调规则",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            } else {
+                RollingNumberText(
+                    number = visibleEntries.size,
+                    prefix = "匹配结果 (",
+                    suffix = ")",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
         }
 
         if (visibleEntries.isEmpty()) {
@@ -480,12 +511,17 @@ private fun SmsRulesCompactCard(
         if (cloudRuleSummary != null) {
             val cloudCustomized = cloudRuleSummary.otpOnly ||
                 cloudRuleSummary.rule != io.github.venompool888.fluidcapsule.settings.AppRule()
+            val cloudInteraction = remember { MutableInteractionSource() }
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pressScale(cloudInteraction)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onEditCloudSmsRule(cloudRuleSummary.packageName) }
+                    .clickable(
+                        interactionSource = cloudInteraction,
+                        indication = LocalIndication.current,
+                    ) { onEditCloudSmsRule(cloudRuleSummary.packageName) }
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -536,9 +572,10 @@ private fun RefreshingIconButton(
     tint: Color,
     onClick: () -> Unit,
 ) {
-    val motionEnabled = rememberMotionEnabled()
+    val reducedMotion = rememberReducedMotion()
     val view = LocalView.current
-    val rotation = if (refreshing && motionEnabled) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val rotation = if (refreshing && !reducedMotion) {
         val transition = rememberInfiniteTransition(label = "apps_refresh_spin")
         val angle by transition.animateFloat(
             initialValue = 0f,
@@ -558,6 +595,8 @@ private fun RefreshingIconButton(
             view.performTickHaptic()
             onClick()
         },
+        interactionSource = interactionSource,
+        modifier = Modifier.pressScale(interactionSource),
     ) {
         Icon(
             imageVector = Icons.Rounded.Refresh,
@@ -578,7 +617,8 @@ private fun AppWhitelistItemCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
-    val motionEnabled = rememberMotionEnabled()
+    val reducedMotion = rememberReducedMotion()
+    val rowInteraction = remember { MutableInteractionSource() }
     val activeOrCustomized = entry.isEnabled || entry.hasCustomRule
     val subtitle = when {
         showPackageName -> entry.packageName
@@ -592,11 +632,7 @@ private fun AppWhitelistItemCard(
         scheme.onSurfaceVariant
     }
 
-    val colorSpec = if (motionEnabled) {
-        tween<Color>(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
-    } else {
-        snap()
-    }
+    val colorSpec = Motion.colorSpec(reducedMotion)
     val containerColor by animateColorAsState(
         targetValue = if (activeOrCustomized) scheme.surfaceContainerLow else scheme.background,
         animationSpec = colorSpec,
@@ -633,8 +669,12 @@ private fun AppWhitelistItemCard(
                 Row(
                     modifier = Modifier
                         .weight(1f)
+                        .pressScale(rowInteraction)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable {
+                        .clickable(
+                            interactionSource = rowInteraction,
+                            indication = LocalIndication.current,
+                        ) {
                             if (activeOrCustomized) {
                                 onOpenRule()
                             } else {
@@ -674,8 +714,8 @@ private fun AppWhitelistItemCard(
 
                 AnimatedVisibility(
                     visible = activeOrCustomized,
-                    enter = if (motionEnabled) fadeIn(tween(FluidMotion.DURATION_QUICK)) else fadeIn(snap()),
-                    exit = if (motionEnabled) fadeOut(tween(100)) else fadeOut(snap()),
+                    enter = Motion.fadeEnter(reducedMotion),
+                    exit = Motion.fadeExit(reducedMotion),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -712,16 +752,8 @@ private fun AppWhitelistItemCard(
 
             AnimatedVisibility(
                 visible = !activeOrCustomized,
-                enter = if (motionEnabled) {
-                    fadeIn(tween(FluidMotion.DURATION_QUICK)) + expandVertically()
-                } else {
-                    fadeIn(snap())
-                },
-                exit = if (motionEnabled) {
-                    fadeOut(tween(100)) + shrinkVertically()
-                } else {
-                    fadeOut(snap())
-                },
+                enter = Motion.expandVerticalEnter(reducedMotion),
+                exit = Motion.shrinkVerticalExit(reducedMotion),
             ) {
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 64.dp, end = 12.dp),
@@ -817,17 +849,27 @@ fun RuleSubscriptionSheet(
                 }
             }
 
+            val checkInteraction = remember { MutableInteractionSource() }
+            val installInteraction = remember { MutableInteractionSource() }
+            val restoreInteraction = remember { MutableInteractionSource() }
+            val canInstall = available != null && !ruleState.isBusy
             Button(
                 onClick = onCheckUpdates,
                 enabled = !ruleState.isBusy,
-                modifier = Modifier.fillMaxWidth(),
+                interactionSource = checkInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScale(checkInteraction, enabled = !ruleState.isBusy),
             ) {
                 Text("检查规则更新")
             }
             FilledTonalButton(
                 onClick = onInstallAvailable,
-                enabled = available != null && !ruleState.isBusy,
-                modifier = Modifier.fillMaxWidth(),
+                enabled = canInstall,
+                interactionSource = installInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScale(installInteraction, enabled = canInstall),
             ) {
                 Text(
                     text = if (available != null) {
@@ -840,7 +882,10 @@ fun RuleSubscriptionSheet(
             OutlinedButton(
                 onClick = onRestoreBuiltIn,
                 enabled = !ruleState.isBusy,
-                modifier = Modifier.fillMaxWidth(),
+                interactionSource = restoreInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScale(restoreInteraction, enabled = !ruleState.isBusy),
             ) {
                 Text("恢复内置规则")
             }

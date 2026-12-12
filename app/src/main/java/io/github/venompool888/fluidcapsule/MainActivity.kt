@@ -16,7 +16,6 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -57,7 +56,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.venompool888.fluidcapsule.history.HistoryTransferAction
@@ -74,11 +72,11 @@ import io.github.venompool888.fluidcapsule.ui.state.MainTab
 import io.github.venompool888.fluidcapsule.ui.state.MainViewModel
 import io.github.venompool888.fluidcapsule.ui.state.PromotionSettingsLaunchResult
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthChecker
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
-import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
 import io.github.venompool888.fluidcapsule.ui.theme.configureEdgeToEdgeForTheme
-import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
 import io.github.venompool888.fluidcapsule.ui.theme.isDarkThemeForContext
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -203,7 +201,7 @@ class MainActivity : ComponentActivity() {
         pendingSnackbarMessage = showMessage
 
         val view = LocalView.current
-        val motionEnabled = rememberMotionEnabled()
+        val reducedMotion = rememberReducedMotion()
         val density = LocalDensity.current
         val exitDriftPx = remember(density) { with(density) { 16.dp.roundToPx() } }
         val enterDriftPx = remember(density) { with(density) { 24.dp.roundToPx() } }
@@ -262,32 +260,14 @@ class MainActivity : ComponentActivity() {
             AnimatedContent(
                 targetState = currentTab,
                 transitionSpec = {
-                    if (!motionEnabled) {
+                    if (reducedMotion) {
                         (fadeIn(snap()) togetherWith fadeOut(snap())).using(SizeTransform(clip = false))
                     } else {
                         val forward = targetState.ordinal > initialState.ordinal
-                        val enterFade = tween<Float>(
-                            durationMillis = 155,
-                            delayMillis = 55,
-                            easing = FluidMotion.StandardDecelerate,
-                        )
-                        val enterSlide = tween<IntOffset>(
-                            durationMillis = 185,
-                            delayMillis = 55,
-                            easing = FluidMotion.EmphasizedDecelerate,
-                        )
-                        val exitFade = tween<Float>(
-                            durationMillis = 70,
-                            easing = FluidMotion.EmphasizedAccelerate,
-                        )
-                        val exitSlide = tween<IntOffset>(
-                            durationMillis = 80,
-                            easing = FluidMotion.EmphasizedAccelerate,
-                        )
                         (
-                            fadeIn(enterFade) + slideInHorizontally(enterSlide) {
+                            fadeIn(Motion.Smooth) + slideInHorizontally(Motion.SmoothIntOffset) {
                                 if (forward) enterDriftPx else -enterDriftPx
-                            } togetherWith fadeOut(exitFade) + slideOutHorizontally(exitSlide) {
+                            } togetherWith fadeOut(Motion.Snappy) + slideOutHorizontally(Motion.SmoothIntOffset) {
                                 if (forward) -exitDriftPx else exitDriftPx
                             }
                         ).using(SizeTransform(clip = false))

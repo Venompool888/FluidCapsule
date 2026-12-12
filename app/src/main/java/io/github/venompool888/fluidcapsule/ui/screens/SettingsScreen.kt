@@ -3,15 +3,8 @@ package io.github.venompool888.fluidcapsule.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -81,21 +74,22 @@ import androidx.compose.ui.unit.dp
 import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.settings.CapsuleDisplayDuration
 import io.github.venompool888.fluidcapsule.settings.ThemeMode
+import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.SectionLabel
 import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.pressScale
+import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.state.SettingsUiState
 import io.github.venompool888.fluidcapsule.ui.state.SyncSummaryState
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthChecker
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthState
 import io.github.venompool888.fluidcapsule.ui.theme.FluidBrandPalette
-import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
-import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
-import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -124,7 +118,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val motionEnabled = rememberMotionEnabled()
+    val reducedMotion = rememberReducedMotion()
     val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -139,10 +133,14 @@ fun SettingsScreen(
     var healthHubOffsetY by remember { mutableIntStateOf(0) }
     var handledFocusRequestId by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(focusPermissionsRequestId, healthHubOffsetY) {
+    LaunchedEffect(focusPermissionsRequestId, healthHubOffsetY, reducedMotion) {
         if (focusPermissionsRequestId > handledFocusRequestId && healthHubOffsetY > 0) {
             handledFocusRequestId = focusPermissionsRequestId
-            scrollState.animateScrollTo(healthHubOffsetY)
+            if (reducedMotion) {
+                scrollState.scrollTo(healthHubOffsetY)
+            } else {
+                scrollState.animateScrollTo(healthHubOffsetY, Motion.Smooth)
+            }
         }
     }
 
@@ -165,18 +163,8 @@ fun SettingsScreen(
             trailing = {
                 AnimatedVisibility(
                     visible = !settingsState.dynamicColorEnabled,
-                    enter = if (motionEnabled) {
-                        fadeIn(tween(FluidMotion.DURATION_STANDARD)) +
-                            expandHorizontally(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate))
-                    } else {
-                        fadeIn(snap())
-                    },
-                    exit = if (motionEnabled) {
-                        fadeOut(tween(FluidMotion.DURATION_QUICK)) +
-                            shrinkHorizontally(tween(FluidMotion.DURATION_QUICK))
-                    } else {
-                        fadeOut(snap())
-                    },
+                    enter = Motion.expandHorizontalEnter(reducedMotion),
+                    exit = Motion.shrinkHorizontalExit(reducedMotion),
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -267,8 +255,9 @@ fun SettingsScreen(
                         color = scheme.onSurfaceVariant,
                     )
                 }
-                StatusBadge(
-                    text = "${sliderValue.roundToInt()} 分钟",
+                RollingStatusBadge(
+                    number = sliderValue.roundToInt(),
+                    suffix = " 分钟",
                     tone = StatusTone.PRIMARY,
                 )
             }
@@ -280,8 +269,14 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val decInteraction = remember { MutableInteractionSource() }
+                val incInteraction = remember { MutableInteractionSource() }
+                val canDec = sliderValue.roundToInt() > CapsuleDisplayDuration.minMinutes
+                val canInc = sliderValue.roundToInt() < CapsuleDisplayDuration.maxMinutes
                 FilledTonalIconButton(
-                    enabled = sliderValue.roundToInt() > CapsuleDisplayDuration.minMinutes,
+                    enabled = canDec,
+                    interactionSource = decInteraction,
+                    modifier = Modifier.pressScale(decInteraction, enabled = canDec),
                     onClick = {
                         view.performTickHaptic()
                         val next = (sliderValue.roundToInt() - 1)
@@ -314,7 +309,9 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f),
                 )
                 FilledTonalIconButton(
-                    enabled = sliderValue.roundToInt() < CapsuleDisplayDuration.maxMinutes,
+                    enabled = canInc,
+                    interactionSource = incInteraction,
+                    modifier = Modifier.pressScale(incInteraction, enabled = canInc),
                     onClick = {
                         view.performTickHaptic()
                         val next = (sliderValue.roundToInt() + 1)
@@ -391,11 +388,7 @@ fun SettingsScreen(
             title = "短信云同步",
         )
         val syncInteraction = remember { MutableInteractionSource() }
-        val syncColorSpec = if (motionEnabled) {
-            tween<Color>(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
-        } else {
-            snap()
-        }
+        val syncColorSpec = Motion.colorSpec(reducedMotion)
         val syncIconBg by animateColorAsState(
             targetValue = if (syncSummary.isLive) scheme.primary else scheme.surfaceContainerHighest,
             animationSpec = syncColorSpec,
@@ -409,7 +402,7 @@ fun SettingsScreen(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .tactilePressScale(syncInteraction, pressedScale = 0.985f),
+                .pressScale(syncInteraction),
             onClick = onOpenSyncSettings,
             interactionSource = syncInteraction,
             shape = RoundedCornerShape(22.dp),
@@ -486,8 +479,9 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        StatusBadge(
-                            text = "${healthState.coreReadyCount}/${SystemHealthState.CORE_CHECK_COUNT} 核心就绪",
+                        RollingStatusBadge(
+                            number = healthState.coreReadyCount,
+                            suffix = "/${SystemHealthState.CORE_CHECK_COUNT} 核心就绪",
                             tone = if (healthState.isAllCoreReady) StatusTone.SUCCESS else StatusTone.WARNING,
                         )
                         IconButton(onClick = onRefreshDiagnostics) {
@@ -607,14 +601,19 @@ fun SettingsScreen(
         ) {
             val rawChevronRotation by animateFloatAsState(
                 targetValue = if (showRawDiagnostics) 180f else 0f,
-                animationSpec = if (motionEnabled) FluidMotion.SpatialSpring else snap(),
+                animationSpec = Motion.specOrSnap(reducedMotion, Motion.Smooth),
                 label = "raw_diag_chevron_rotation",
             )
+            val rawHeaderInteraction = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pressScale(rawHeaderInteraction)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable {
+                    .clickable(
+                        interactionSource = rawHeaderInteraction,
+                        indication = LocalIndication.current,
+                    ) {
                         view.performTickHaptic()
                         showRawDiagnostics = !showRawDiagnostics
                     }
@@ -634,18 +633,8 @@ fun SettingsScreen(
             }
             AnimatedVisibility(
                 visible = showRawDiagnostics,
-                enter = if (motionEnabled) {
-                    fadeIn(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate)) +
-                        expandVertically(tween(FluidMotion.DURATION_EMPHASIZED, easing = FluidMotion.EmphasizedDecelerate))
-                } else {
-                    fadeIn(snap())
-                },
-                exit = if (motionEnabled) {
-                    fadeOut(tween(FluidMotion.DURATION_QUICK)) +
-                        shrinkVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedAccelerate))
-                } else {
-                    fadeOut(snap())
-                },
+                enter = Motion.expandVerticalEnter(reducedMotion),
+                exit = Motion.shrinkVerticalExit(reducedMotion),
             ) {
                 Surface(
                     modifier = Modifier
@@ -669,7 +658,7 @@ fun SettingsScreen(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .tactilePressScale(githubInteraction, pressedScale = 0.985f),
+                .pressScale(githubInteraction),
             onClick = onOpenGitHubRepository,
             interactionSource = githubInteraction,
             shape = RoundedCornerShape(22.dp),
@@ -732,12 +721,9 @@ private fun HealthCheckRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = FluidTheme.semanticColors
-    val motionEnabled = rememberMotionEnabled()
-    val colorSpec = if (motionEnabled) {
-        tween<Color>(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
-    } else {
-        snap()
-    }
+    val reducedMotion = rememberReducedMotion()
+    val colorSpec = Motion.colorSpec(reducedMotion)
+    val rowInteraction = remember { MutableInteractionSource() }
     val dotColor by animateColorAsState(
         targetValue = when {
             ready -> semantic.success
@@ -757,8 +743,13 @@ private fun HealthCheckRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(rowInteraction)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onAction)
+            .clickable(
+                interactionSource = rowInteraction,
+                indication = LocalIndication.current,
+                onClick = onAction,
+            )
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -2,12 +2,6 @@ package io.github.venompool888.fluidcapsule.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -65,17 +59,19 @@ import androidx.compose.ui.unit.dp
 import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsSnapshot
 import io.github.venompool888.fluidcapsule.ui.components.RelativeTimeFormatter
+import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.SectionLabel
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
+import io.github.venompool888.fluidcapsule.ui.motion.performConfirmHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.pressScale
+import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.state.AppsUiState
 import io.github.venompool888.fluidcapsule.ui.state.HistoryUiState
 import io.github.venompool888.fluidcapsule.ui.state.MainTab
-import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
-import io.github.venompool888.fluidcapsule.ui.theme.performConfirmHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
-import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
 import io.github.venompool888.fluidcapsule.ui.state.RuleSubscriptionUiState
 import io.github.venompool888.fluidcapsule.ui.state.SettingsUiState
 import io.github.venompool888.fluidcapsule.ui.state.SyncSummaryState
@@ -183,35 +179,35 @@ fun OverviewScreen(
                     }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                StatusBadge(
-                    text = when {
-                        coreReady -> "运行正常"
-                        cloudHealthy -> "云同步就绪"
-                        else -> "待授权 · ${healthState.coreReadyCount}/${SystemHealthState.CORE_CHECK_COUNT}"
-                    },
-                    tone = if (coreReady || cloudHealthy) StatusTone.SUCCESS else StatusTone.WARNING,
-                    leadingDot = true,
-                )
+                when {
+                    coreReady -> StatusBadge(
+                        text = "运行正常",
+                        tone = StatusTone.SUCCESS,
+                        leadingDot = true,
+                    )
+                    cloudHealthy -> StatusBadge(
+                        text = "云同步就绪",
+                        tone = StatusTone.SUCCESS,
+                        leadingDot = true,
+                    )
+                    else -> RollingStatusBadge(
+                        number = healthState.coreReadyCount,
+                        prefix = "待授权 · ",
+                        suffix = "/${SystemHealthState.CORE_CHECK_COUNT}",
+                        tone = StatusTone.WARNING,
+                        leadingDot = true,
+                    )
+                }
             }
         }
 
         // Compact single-row status/permission banner when any local core check is incomplete
-        val motionEnabled = rememberMotionEnabled()
+        val reducedMotion = rememberReducedMotion()
         val view = LocalView.current
         AnimatedVisibility(
             visible = !coreReady,
-            enter = if (motionEnabled) {
-                fadeIn(tween(FluidMotion.DURATION_EMPHASIZED, easing = FluidMotion.EmphasizedDecelerate)) +
-                    expandVertically(tween(FluidMotion.DURATION_EMPHASIZED, easing = FluidMotion.EmphasizedDecelerate))
-            } else {
-                fadeIn(snap())
-            },
-            exit = if (motionEnabled) {
-                fadeOut(tween(FluidMotion.DURATION_QUICK)) +
-                    shrinkVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedAccelerate))
-            } else {
-                fadeOut(snap())
-            },
+            enter = Motion.expandVerticalEnter(reducedMotion, bouncy = true),
+            exit = Motion.shrinkVerticalExit(reducedMotion),
         ) {
             val missingCount = SystemHealthState.CORE_CHECK_COUNT - healthState.coreReadyCount
             val bannerBg = if (cloudHealthy) scheme.surfaceContainerLow else semantic.warningContainer
@@ -222,7 +218,7 @@ fun OverviewScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tactilePressScale(bannerInteraction, pressedScale = 0.985f),
+                    .pressScale(bannerInteraction),
                 onClick = onNavigateToSettingsPermissions,
                 interactionSource = bannerInteraction,
                 shape = RoundedCornerShape(18.dp),
@@ -242,17 +238,25 @@ fun OverviewScreen(
                         modifier = Modifier.size(20.dp),
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (cloudHealthy) {
-                                "云同步接收模式正常"
-                            } else {
-                                "尚有 $missingCount 项权限待授权"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (cloudHealthy) {
+                            Text(
+                                text = "云同步接收模式正常",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            RollingNumberText(
+                                number = missingCount,
+                                prefix = "尚有 ",
+                                suffix = " 项权限待授权",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
                             text = if (cloudHealthy) {
                                 "如需监听本机通知，可在设置中补齐权限"
@@ -292,6 +296,8 @@ fun OverviewScreen(
                     icon = Icons.Rounded.Apps,
                     title = "通知来源",
                     value = "${appsState.selectedCount} 个已启用",
+                    rollingNumber = appsState.selectedCount.toLong(),
+                    rollingSuffix = " 个已启用",
                     supporting = "白名单与单应用规则",
                     tone = StatusTone.PRIMARY,
                     onClick = { onNavigateTab(MainTab.APPS_AND_RULES) },
@@ -328,6 +334,8 @@ fun OverviewScreen(
                     icon = Icons.Rounded.History,
                     title = "本地历史",
                     value = "${historyState.totalCount} 条",
+                    rollingNumber = historyState.totalCount,
+                    rollingSuffix = " 条",
                     supporting = if (historyState.recordingEnabled) {
                         "正在记录 · ${historyState.retentionPolicy.chineseLabel()}"
                     } else {
@@ -341,6 +349,8 @@ fun OverviewScreen(
                     icon = Icons.AutoMirrored.Rounded.LibraryBooks,
                     title = "识别词库",
                     value = "v${ruleState.installedVersion}",
+                    rollingNumber = ruleState.installedVersion.toLong(),
+                    rollingPrefix = "v",
                     supporting = when {
                         ruleState.availableManifest != null -> "发现新版本 v${ruleState.availableManifest.manifest.version}"
                         ruleState.isBuiltInSource -> "内置规则"
@@ -408,7 +418,7 @@ fun OverviewScreen(
                         view.performConfirmHaptic()
                         onPublishTestOtp()
                     },
-                    modifier = Modifier.tactilePressScale(testBtnInteraction, pressedScale = 0.98f),
+                    modifier = Modifier.pressScale(testBtnInteraction),
                     interactionSource = testBtnInteraction,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
@@ -440,10 +450,13 @@ private fun QuickOverviewTile(
     tone: StatusTone,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    rollingNumber: Long? = null,
+    rollingPrefix: String = "",
+    rollingSuffix: String = "",
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = FluidTheme.semanticColors
-    val motionEnabled = rememberMotionEnabled()
+    val reducedMotion = rememberReducedMotion()
     val (iconContainer, iconTint) = when (tone) {
         StatusTone.PRIMARY -> scheme.primaryContainer to scheme.primary
         StatusTone.SECONDARY -> scheme.secondaryContainer to scheme.secondary
@@ -453,11 +466,7 @@ private fun QuickOverviewTile(
         StatusTone.ERROR -> scheme.errorContainer to scheme.error
         StatusTone.NEUTRAL -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
     }
-    val colorSpec = if (motionEnabled) {
-        tween<Color>(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
-    } else {
-        snap()
-    }
+    val colorSpec = Motion.colorSpec(reducedMotion)
     val animatedIconContainer by animateColorAsState(
         targetValue = iconContainer,
         animationSpec = colorSpec,
@@ -471,7 +480,7 @@ private fun QuickOverviewTile(
     val interactionSource = remember { MutableInteractionSource() }
 
     Surface(
-        modifier = modifier.tactilePressScale(interactionSource, pressedScale = 0.985f),
+        modifier = modifier.pressScale(interactionSource),
         onClick = onClick,
         interactionSource = interactionSource,
         shape = RoundedCornerShape(20.dp),
@@ -501,7 +510,16 @@ private fun QuickOverviewTile(
                         )
                     }
                 }
-                StatusBadge(text = value, tone = tone)
+                if (rollingNumber != null) {
+                    RollingStatusBadge(
+                        number = rollingNumber,
+                        prefix = rollingPrefix,
+                        suffix = rollingSuffix,
+                        tone = tone,
+                    )
+                } else {
+                    StatusBadge(text = value, tone = tone)
+                }
             }
             Text(
                 text = title,

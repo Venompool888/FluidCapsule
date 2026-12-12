@@ -29,7 +29,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.animation.PathInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -40,7 +39,13 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
-import io.github.venompool888.fluidcapsule.ui.theme.isMotionEnabled
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.ViewSpringProperty
+import io.github.venompool888.fluidcapsule.ui.motion.ViewSpringTarget
+import io.github.venompool888.fluidcapsule.ui.motion.animateColorArgb
+import io.github.venompool888.fluidcapsule.ui.motion.animateSprings
+import io.github.venompool888.fluidcapsule.ui.motion.attachPressScale
+import io.github.venompool888.fluidcapsule.ui.motion.isReducedMotion
 import io.github.venompool888.fluidcapsule.ui.withFluidThemeMode
 
 class ReplyActivity : Activity() {
@@ -50,6 +55,7 @@ class ReplyActivity : Activity() {
     private lateinit var inputBackground: GradientDrawable
     private lateinit var palette: Palette
     private var sendButtonShape: GradientDrawable? = null
+    private var sendColorAnimator: ValueAnimator? = null
     private var lastSendEnabled: Boolean? = null
     private var isDismissing: Boolean = false
 
@@ -63,20 +69,18 @@ class ReplyActivity : Activity() {
         palette = if (isDarkMode()) Palette.dark(accent) else Palette.light(accent)
         configureWindow()
         setContentView(buildContent())
-        if (isMotionEnabled(this)) {
+        if (!isReducedMotion(this)) {
             sheetView.alpha = 0f
-            sheetView.scaleX = 0.98f
-            sheetView.scaleY = 0.98f
+            sheetView.scaleX = 0.94f
+            sheetView.scaleY = 0.94f
             sheetView.post {
                 sheetView.pivotX = sheetView.width / 2f
                 sheetView.pivotY = sheetView.height / 2f
-                sheetView.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(160L)
-                    .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
-                    .start()
+                sheetView.animateSprings(
+                    ViewSpringTarget(ViewSpringProperty.ALPHA, 1f, Motion.SmoothConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_X, 1f, Motion.SmoothConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_Y, 1f, Motion.SmoothConfig),
+                )
             }
         }
         replyInput.requestFocus()
@@ -168,6 +172,7 @@ class ReplyActivity : Activity() {
             contentDescription = "关闭回复"
             background = rippleRounded(palette.controlFill, 100f)
             setPadding(dp(10), dp(10), dp(10), dp(10))
+            attachPressScale()
             setOnClickListener { dismissAnimated() }
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         sheet.addView(header, matchWidthWrapHeight())
@@ -216,6 +221,7 @@ class ReplyActivity : Activity() {
                     minWidth = 0
                     minimumWidth = 0
                     setPadding(dp(18), dp(10), dp(18), dp(10))
+                    attachPressScale()
                     setOnClickListener { view ->
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         sendReply(reply)
@@ -270,6 +276,7 @@ class ReplyActivity : Activity() {
             isAllCaps = false
             setTextColor(palette.secondaryText)
             background = rippleRounded(Color.TRANSPARENT, 100f)
+            attachPressScale()
             setOnClickListener { dismissAnimated() }
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(10) })
         sendButton = Button(this).apply {
@@ -277,6 +284,7 @@ class ReplyActivity : Activity() {
             textSize = 16f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
+            attachPressScale()
             setOnClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 sendReply()
@@ -292,25 +300,22 @@ class ReplyActivity : Activity() {
     private fun dismissAnimated() {
         if (isDismissing) return
         isDismissing = true
-        if (!isMotionEnabled(this)) {
+        if (isReducedMotion(this)) {
             finish()
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
             return
         }
-        sheetView.animate().cancel()
         sheetView.pivotX = sheetView.width / 2f
         sheetView.pivotY = sheetView.height / 2f
-        sheetView.animate()
-            .alpha(0f)
-            .scaleX(0.98f)
-            .scaleY(0.98f)
-            .setDuration(110L)
-            .setInterpolator(PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
-            .withEndAction {
+        sheetView.animateSprings(
+            ViewSpringTarget(ViewSpringProperty.ALPHA, 0f, Motion.SnappyConfig),
+            ViewSpringTarget(ViewSpringProperty.SCALE_X, 0.94f, Motion.SmoothConfig),
+            ViewSpringTarget(ViewSpringProperty.SCALE_Y, 0.94f, Motion.SmoothConfig),
+            onEnd = {
                 finish()
                 overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-            }
-            .start()
+            },
+        )
     }
 
     private fun updateSendButton(enabled: Boolean) {
@@ -327,17 +332,27 @@ class ReplyActivity : Activity() {
         }
         val wasEnabled = lastSendEnabled
         lastSendEnabled = enabled
-        if (wasEnabled != null && wasEnabled != enabled && isMotionEnabled(this)) {
+        if (wasEnabled != null && wasEnabled != enabled) {
             val fromColor = if (wasEnabled) palette.accent else palette.disabledFill
-            ValueAnimator.ofArgb(fromColor, targetColor).apply {
-                duration = 160L
-                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-                addUpdateListener { anim -> shape.setColor(anim.animatedValue as Int) }
-                start()
+            sendColorAnimator = animateColorArgb(
+                context = this,
+                fromColor = fromColor,
+                toColor = targetColor,
+                previous = sendColorAnimator,
+            ) { color ->
+                shape.setColor(color)
             }
         } else {
+            sendColorAnimator?.cancel()
+            sendColorAnimator = null
             shape.setColor(targetColor)
         }
+    }
+
+    override fun onDestroy() {
+        sendColorAnimator?.cancel()
+        sendColorAnimator = null
+        super.onDestroy()
     }
 
     private fun rippleRounded(fillColor: Int, radius: Float): Drawable {

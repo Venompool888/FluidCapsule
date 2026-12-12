@@ -3,12 +3,12 @@ package io.github.venompool888.fluidcapsule.ui.components
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,10 +67,12 @@ import io.github.venompool888.fluidcapsule.rules.RuleRuntime
 import io.github.venompool888.fluidcapsule.settings.AppRule
 import io.github.venompool888.fluidcapsule.ui.state.RuleSandboxEvaluator
 import io.github.venompool888.fluidcapsule.ui.state.SandboxResult
-import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
+import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.pressScale
+import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
-import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -386,15 +388,57 @@ fun AppIconBadge(
 }
 
 @Composable
-fun StatusBadge(
-    text: String,
+fun RollingStatusBadge(
+    number: Int,
+    prefix: String = "",
+    suffix: String = "",
     tone: StatusTone = StatusTone.SECONDARY,
     modifier: Modifier = Modifier,
     leadingDot: Boolean = false,
 ) {
+    RollingStatusBadge(
+        number = number.toLong(),
+        prefix = prefix,
+        suffix = suffix,
+        tone = tone,
+        modifier = modifier,
+        leadingDot = leadingDot,
+    )
+}
+
+@Composable
+fun RollingStatusBadge(
+    number: Long,
+    prefix: String = "",
+    suffix: String = "",
+    tone: StatusTone = StatusTone.SECONDARY,
+    modifier: Modifier = Modifier,
+    leadingDot: Boolean = false,
+) {
+    val (container, content) = resolveStatusToneColors(tone)
+    StatusBadgeSurface(
+        containerColor = container,
+        contentColor = content,
+        modifier = modifier,
+        leadingDot = leadingDot,
+    ) {
+        RollingNumberText(
+            number = number,
+            prefix = prefix,
+            suffix = suffix,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun resolveStatusToneColors(tone: StatusTone): Pair<Color, Color> {
     val scheme = MaterialTheme.colorScheme
     val semantic = FluidTheme.semanticColors
-    val (container, content) = when (tone) {
+    return when (tone) {
         StatusTone.PRIMARY -> scheme.primaryContainer to scheme.onPrimaryContainer
         StatusTone.SECONDARY -> scheme.secondaryContainer to scheme.onSecondaryContainer
         StatusTone.TERTIARY -> scheme.tertiaryContainer to scheme.onTertiaryContainer
@@ -403,6 +447,16 @@ fun StatusBadge(
         StatusTone.ERROR -> scheme.errorContainer to scheme.onErrorContainer
         StatusTone.NEUTRAL -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
     }
+}
+
+@Composable
+fun StatusBadge(
+    text: String,
+    tone: StatusTone = StatusTone.SECONDARY,
+    modifier: Modifier = Modifier,
+    leadingDot: Boolean = false,
+) {
+    val (container, content) = resolveStatusToneColors(tone)
     StatusBadge(
         text = text,
         containerColor = container,
@@ -420,15 +474,32 @@ fun StatusBadge(
     modifier: Modifier = Modifier,
     leadingDot: Boolean = false,
 ) {
-    val motionEnabled = rememberMotionEnabled()
-    val colorSpec = if (motionEnabled) {
-        tween<Color>(
-            durationMillis = FluidMotion.DURATION_STANDARD,
-            easing = FluidMotion.StandardDecelerate,
+    StatusBadgeSurface(
+        containerColor = containerColor,
+        contentColor = contentColor,
+        modifier = modifier,
+        leadingDot = leadingDot,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-    } else {
-        snap()
     }
+}
+
+@Composable
+private fun StatusBadgeSurface(
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    leadingDot: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val colorSpec = Motion.colorSpec(reducedMotion)
     val animatedContainerColor by animateColorAsState(
         targetValue = containerColor,
         animationSpec = colorSpec,
@@ -458,13 +529,7 @@ fun StatusBadge(
                         .background(animatedContentColor),
                 )
             }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            content()
         }
     }
 }
@@ -535,6 +600,7 @@ fun SettingSwitchRow(
     switchContentDescription: String = title,
 ) {
     val view = LocalView.current
+    val rowInteraction = remember { MutableInteractionSource() }
     val onToggle: (Boolean) -> Unit = { newValue ->
         view.performTickHaptic()
         onCheckedChange(newValue)
@@ -543,8 +609,13 @@ fun SettingSwitchRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
+            .pressScale(rowInteraction, enabled = enabled)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled) { onToggle(!checked) }
+            .clickable(
+                interactionSource = rowInteraction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+            ) { onToggle(!checked) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -640,7 +711,7 @@ fun RuleSandboxCard(
     val semantic = FluidTheme.semanticColors
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
-    val motionEnabled = rememberMotionEnabled()
+    val reducedMotion = rememberReducedMotion()
     val (resultBg, resultFg) = when (evaluation) {
         is SandboxResult.MatchedOtp -> semantic.successContainer to semantic.onSuccessContainer
         is SandboxResult.MatchedVerificationLink -> scheme.primaryContainer to scheme.onPrimaryContainer
@@ -651,14 +722,7 @@ fun RuleSandboxCard(
         is SandboxResult.EmptyInput,
         -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
     }
-    val colorSpec = if (motionEnabled) {
-        tween<Color>(
-            durationMillis = FluidMotion.DURATION_STANDARD,
-            easing = FluidMotion.StandardDecelerate,
-        )
-    } else {
-        snap()
-    }
+    val colorSpec = Motion.colorSpec(reducedMotion)
     val animatedResultBg by animateColorAsState(
         targetValue = resultBg,
         animationSpec = colorSpec,

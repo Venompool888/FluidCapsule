@@ -5,13 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -107,15 +102,17 @@ import io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit
 import io.github.venompool888.fluidcapsule.ui.components.AppIconBadge
 import io.github.venompool888.fluidcapsule.ui.components.ConfirmAlertDialog
 import io.github.venompool888.fluidcapsule.ui.components.RelativeTimeFormatter
+import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
-import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
-import io.github.venompool888.fluidcapsule.ui.theme.performConfirmHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
-import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
+import io.github.venompool888.fluidcapsule.ui.motion.performConfirmHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.pressScale
+import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.state.HistoryDecisionFilter
 import io.github.venompool888.fluidcapsule.ui.state.HistorySortMode
 import io.github.venompool888.fluidcapsule.ui.state.HistoryUiState
@@ -149,6 +146,7 @@ fun HistoryScreen(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotion()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     var showManageSheet by remember { mutableStateOf(false) }
@@ -203,8 +201,10 @@ fun HistoryScreen(
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
-                        Text(
-                            text = "${if (historyState.recordingEnabled) "● 正在记录" else "○ 记录已暂停"} · 共 ${historyState.totalCount} 条",
+                        RollingNumberText(
+                            number = historyState.totalCount,
+                            prefix = "${if (historyState.recordingEnabled) "● 正在记录" else "○ 记录已暂停"} · 共 ",
+                            suffix = " 条",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -237,7 +237,7 @@ fun HistoryScreen(
                             interactionSource = manageInteraction,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier
-                                .tactilePressScale(manageInteraction, pressedScale = 0.98f)
+                                .pressScale(manageInteraction)
                                 .testTag("history_manage_button"),
                         ) {
                             Icon(
@@ -280,16 +280,8 @@ fun HistoryScreen(
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     val modes = HistorySortMode.entries
                     modes.forEachIndexed { index, mode ->
-                        val label = if (mode == HistorySortMode.APP_COUNT) {
-                            val countSuffix = if (historyState.sortMode == HistorySortMode.APP_COUNT) {
-                                "(${historyState.appGroups.size})"
-                            } else {
-                                ""
-                            }
-                            "按软件$countSuffix"
-                        } else {
-                            mode.label
-                        }
+                        val showAppCount = mode == HistorySortMode.APP_COUNT &&
+                            historyState.sortMode == HistorySortMode.APP_COUNT
                         SegmentedButton(
                             selected = historyState.sortMode == mode,
                             onClick = {
@@ -299,7 +291,21 @@ fun HistoryScreen(
                                 onSortModeChange(mode)
                             },
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                            label = { Text(label, maxLines = 1) },
+                            label = {
+                                if (showAppCount) {
+                                    RollingNumberText(
+                                        number = historyState.appGroups.size,
+                                        prefix = "按软件(",
+                                        suffix = ")",
+                                        maxLines = 1,
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (mode == HistorySortMode.APP_COUNT) "按软件" else mode.label,
+                                        maxLines = 1,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
@@ -325,21 +331,10 @@ fun HistoryScreen(
         }
 
         item(key = "privacy_blur_banner") {
-            val motionEnabled = rememberMotionEnabled()
             AnimatedVisibility(
                 visible = historyState.privacyBlurEnabled,
-                enter = if (motionEnabled) {
-                    fadeIn(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate)) +
-                        expandVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate))
-                } else {
-                    fadeIn(snap())
-                },
-                exit = if (motionEnabled) {
-                    fadeOut(tween(FluidMotion.DURATION_QUICK)) +
-                        shrinkVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedAccelerate))
-                } else {
-                    fadeOut(snap())
-                },
+                enter = Motion.expandVerticalEnter(reducedMotion),
+                exit = Motion.shrinkVerticalExit(reducedMotion),
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -373,6 +368,11 @@ fun HistoryScreen(
                         nested = false,
                         onClick = { selectedEntry = entry },
                         onCopyOtp = { code -> onCopyOtp(code) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = Motion.specOrSnap(reducedMotion, Motion.Smooth),
+                            placementSpec = Motion.specOrSnap(reducedMotion, Motion.SmoothIntOffset),
+                            fadeOutSpec = Motion.specOrSnap(reducedMotion, Motion.Snappy),
+                        ),
                     )
                 }
             }
@@ -417,6 +417,11 @@ fun HistoryScreen(
                         },
                         onSelectEntry = { selectedEntry = it },
                         onCopyOtp = onCopyOtp,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = Motion.specOrSnap(reducedMotion, Motion.Smooth),
+                            placementSpec = Motion.specOrSnap(reducedMotion, Motion.SmoothIntOffset),
+                            fadeOutSpec = Motion.specOrSnap(reducedMotion, Motion.Snappy),
+                        ),
                     )
                 }
             }
@@ -547,15 +552,11 @@ private fun HistoryEntryCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
-    val motionEnabled = rememberMotionEnabled()
+    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val blurRadius by animateDpAsState(
         targetValue = if (blurred) 8.dp else 0.dp,
-        animationSpec = if (motionEnabled) {
-            tween(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
-        } else {
-            snap()
-        },
+        animationSpec = Motion.specOrSnap(reducedMotion, Motion.SmoothDp),
         label = "history_blur_radius",
     )
     val (decisionLabel, decisionTone) = historyDecisionPresentation(entry.decision)
@@ -567,7 +568,7 @@ private fun HistoryEntryCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .tactilePressScale(interactionSource, pressedScale = 0.985f),
+            .pressScale(interactionSource),
         onClick = onClick,
         interactionSource = interactionSource,
         shape = RoundedCornerShape(if (nested) 16.dp else 20.dp),
@@ -680,19 +681,16 @@ private fun AppGroupHistoryCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
-    val motionEnabled = rememberMotionEnabled()
+    val reducedMotion = rememberReducedMotion()
+    val headerInteraction = remember { MutableInteractionSource() }
     val containerColor by animateColorAsState(
         targetValue = if (expanded) scheme.primaryContainer.copy(alpha = 0.25f) else scheme.surfaceContainerLow,
-        animationSpec = if (motionEnabled) {
-            tween(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
-        } else {
-            snap()
-        },
+        animationSpec = Motion.colorSpec(reducedMotion),
         label = "group_card_bg",
     )
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (motionEnabled) FluidMotion.SpatialSpring else snap(),
+        animationSpec = Motion.specOrSnap(reducedMotion, Motion.Smooth),
         label = "group_chevron_rotation",
     )
     TonalSectionCard(
@@ -703,8 +701,12 @@ private fun AppGroupHistoryCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .pressScale(headerInteraction)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable {
+                .clickable(
+                    interactionSource = headerInteraction,
+                    indication = LocalIndication.current,
+                ) {
                     view.performTickHaptic()
                     onToggleExpand()
                 }
@@ -735,7 +737,11 @@ private fun AppGroupHistoryCard(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    StatusBadge(text = "${group.notificationCount} 条通知", tone = StatusTone.PRIMARY)
+                    RollingStatusBadge(
+                        number = group.notificationCount,
+                        suffix = " 条通知",
+                        tone = StatusTone.PRIMARY,
+                    )
                 }
                 Text(
                     text = "最近 ${RelativeTimeFormatter.format(group.latestCapturedAtMillis)} · ${group.sourcePackage}",
@@ -755,18 +761,8 @@ private fun AppGroupHistoryCard(
 
         AnimatedVisibility(
             visible = expanded,
-            enter = if (motionEnabled) {
-                fadeIn(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate)) +
-                    expandVertically(tween(FluidMotion.DURATION_EMPHASIZED, easing = FluidMotion.EmphasizedDecelerate))
-            } else {
-                fadeIn(snap())
-            },
-            exit = if (motionEnabled) {
-                fadeOut(tween(FluidMotion.DURATION_QUICK)) +
-                    shrinkVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedAccelerate))
-            } else {
-                fadeOut(snap())
-            },
+            enter = Motion.expandVerticalEnter(reducedMotion),
+            exit = Motion.shrinkVerticalExit(reducedMotion),
         ) {
             Column(
                 modifier = Modifier.padding(top = 10.dp),
@@ -777,8 +773,13 @@ private fun AppGroupHistoryCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val editRuleInteraction = remember { MutableInteractionSource() }
+                    val recordPkgInteraction = remember { MutableInteractionSource() }
+                    val deletePkgInteraction = remember { MutableInteractionSource() }
                     FilledTonalButton(
                         onClick = onEditRule,
+                        interactionSource = editRuleInteraction,
+                        modifier = Modifier.pressScale(editRuleInteraction),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Icon(
@@ -791,6 +792,8 @@ private fun AppGroupHistoryCard(
                     }
                     OutlinedButton(
                         onClick = onToggleRecordPackage,
+                        interactionSource = recordPkgInteraction,
+                        modifier = Modifier.pressScale(recordPkgInteraction),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
@@ -800,6 +803,8 @@ private fun AppGroupHistoryCard(
                     }
                     TextButton(
                         onClick = onRequestDeletePackage,
+                        interactionSource = deletePkgInteraction,
+                        modifier = Modifier.pressScale(deletePkgInteraction),
                         colors = ButtonDefaults.textButtonColors(contentColor = scheme.error),
                     ) {
                         Icon(
@@ -939,9 +944,13 @@ private fun HistoryDetailSheet(
             }
 
             if (otpCode != null && (!blurred || revealBlurred)) {
+                val copyOtpInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = { onCopyOtp(otpCode) },
-                    modifier = Modifier.fillMaxWidth(),
+                    interactionSource = copyOtpInteraction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressScale(copyOtpInteraction),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,
@@ -957,23 +966,35 @@ private fun HistoryDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val copyBodyInteraction = remember { MutableInteractionSource() }
+                val editRuleInteraction = remember { MutableInteractionSource() }
                 OutlinedButton(
                     onClick = { onCopyBody(fullBody) },
-                    modifier = Modifier.weight(1f),
+                    interactionSource = copyBodyInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .pressScale(copyBodyInteraction),
                 ) {
                     Text("复制正文")
                 }
                 FilledTonalButton(
                     onClick = onEditAppRule,
-                    modifier = Modifier.weight(1f),
+                    interactionSource = editRuleInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .pressScale(editRuleInteraction),
                 ) {
                     Text("编辑该应用规则")
                 }
             }
 
+            val deleteInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = onRequestDelete,
-                modifier = Modifier.fillMaxWidth(),
+                interactionSource = deleteInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScale(deleteInteraction),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scheme.errorContainer,
                     contentColor = scheme.onErrorContainer,
@@ -1005,6 +1026,7 @@ private fun HistoryManageSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotion()
     val transferBusy = transferState != HistoryTransferState.Idle
 
     var showCustomRetention by remember { mutableStateOf(false) }
@@ -1122,7 +1144,11 @@ private fun HistoryManageSheet(
                     )
                 }
 
-                AnimatedVisibility(visible = showCustomRetention) {
+                AnimatedVisibility(
+                    visible = showCustomRetention,
+                    enter = Motion.expandVerticalEnter(reducedMotion),
+                    exit = Motion.shrinkVerticalExit(reducedMotion),
+                ) {
                     Column(
                         modifier = Modifier.padding(top = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1149,26 +1175,41 @@ private fun HistoryManageSheet(
                         }
 
                         if (customUnit != HistoryRetentionUnit.FOREVER) {
+                            val decInteraction = remember { MutableInteractionSource() }
+                            val incInteraction = remember { MutableInteractionSource() }
+                            val canDec = !transferBusy && customValue > HistoryRetentionPolicy.MIN_VALUE
+                            val canInc = !transferBusy && customValue < HistoryRetentionPolicy.MAX_VALUE
+                            val unitSuffix = when (customUnit) {
+                                HistoryRetentionUnit.DAYS -> " 天"
+                                HistoryRetentionUnit.MONTHS -> " 个月"
+                                HistoryRetentionUnit.YEARS -> " 年"
+                                HistoryRetentionUnit.FOREVER -> ""
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 FilledTonalIconButton(
-                                    enabled = !transferBusy && customValue > HistoryRetentionPolicy.MIN_VALUE,
+                                    enabled = canDec,
+                                    interactionSource = decInteraction,
+                                    modifier = Modifier.pressScale(decInteraction, enabled = canDec),
                                     onClick = {
                                         customValue = (customValue - 1).coerceAtLeast(HistoryRetentionPolicy.MIN_VALUE)
                                     },
                                 ) {
                                     Icon(Icons.Rounded.Remove, contentDescription = "减少保留数量")
                                 }
-                                Text(
-                                    text = HistoryRetentionPolicy(customValue, customUnit).chineseLabel(),
+                                RollingNumberText(
+                                    number = customValue,
+                                    suffix = unitSuffix,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 FilledTonalIconButton(
-                                    enabled = !transferBusy && customValue < HistoryRetentionPolicy.MAX_VALUE,
+                                    enabled = canInc,
+                                    interactionSource = incInteraction,
+                                    modifier = Modifier.pressScale(incInteraction, enabled = canInc),
                                     onClick = {
                                         customValue = (customValue + 1).coerceAtMost(HistoryRetentionPolicy.MAX_VALUE)
                                     },
@@ -1178,8 +1219,10 @@ private fun HistoryManageSheet(
                             }
                         }
 
+                        val applyInteraction = remember { MutableInteractionSource() }
                         FilledTonalButton(
                             enabled = !transferBusy,
+                            interactionSource = applyInteraction,
                             onClick = {
                                 val nextPolicy = if (customUnit == HistoryRetentionUnit.FOREVER) {
                                     HistoryRetentionPolicy(0, HistoryRetentionUnit.FOREVER)
@@ -1189,7 +1232,9 @@ private fun HistoryManageSheet(
                                 onChangeRetentionPolicy(nextPolicy)
                                 showCustomRetention = false
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pressScale(applyInteraction, enabled = !transferBusy),
                         ) {
                             Text("应用自定义保留时间")
                         }
@@ -1201,26 +1246,38 @@ private fun HistoryManageSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val exportInteraction = remember { MutableInteractionSource() }
+                val importInteraction = remember { MutableInteractionSource() }
                 FilledTonalButton(
                     onClick = onExportHistory,
                     enabled = !transferBusy,
-                    modifier = Modifier.weight(1f),
+                    interactionSource = exportInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .pressScale(exportInteraction, enabled = !transferBusy),
                 ) {
                     Text("导出历史")
                 }
                 FilledTonalButton(
                     onClick = onImportHistory,
                     enabled = !transferBusy,
-                    modifier = Modifier.weight(1f),
+                    interactionSource = importInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .pressScale(importInteraction, enabled = !transferBusy),
                 ) {
                     Text("导入历史")
                 }
             }
 
+            val clearAllInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = onRequestClearAll,
                 enabled = !transferBusy,
-                modifier = Modifier.fillMaxWidth(),
+                interactionSource = clearAllInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScale(clearAllInteraction, enabled = !transferBusy),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scheme.errorContainer,
                     contentColor = scheme.onErrorContainer,

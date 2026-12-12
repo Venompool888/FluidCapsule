@@ -9,12 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.venompool888.fluidcapsule.ui.components.AppIconBadge
 import io.github.venompool888.fluidcapsule.ui.components.ConfirmAlertDialog
+import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.RuleSandboxCard
 import io.github.venompool888.fluidcapsule.ui.components.RuleSummaryChips
 import io.github.venompool888.fluidcapsule.ui.components.SectionLabel
@@ -88,14 +83,14 @@ import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.performConfirmHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.motion.pressScale
+import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
-import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
 import io.github.venompool888.fluidcapsule.ui.theme.configureEdgeToEdgeForTheme
-import io.github.venompool888.fluidcapsule.ui.theme.performConfirmHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
-import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
-import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
 import io.github.venompool888.fluidcapsule.ui.theme.isDarkThemeForContext
 import io.github.venompool888.fluidcapsule.ui.withFluidThemeMode
 import kotlinx.coroutines.launch
@@ -326,21 +321,11 @@ private fun AppRuleScreen(
                     }
                 },
                 actions = {
-                    val actionMotion = rememberMotionEnabled()
+                    val actionReducedMotion = rememberReducedMotion()
                     AnimatedVisibility(
                         visible = isDirty,
-                        enter = if (actionMotion) {
-                            fadeIn(tween(FluidMotion.DURATION_QUICK)) +
-                                expandHorizontally(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate))
-                        } else {
-                            fadeIn(snap())
-                        },
-                        exit = if (actionMotion) {
-                            fadeOut(tween(100)) +
-                                shrinkHorizontally(tween(FluidMotion.DURATION_QUICK))
-                        } else {
-                            fadeOut(snap())
-                        },
+                        enter = Motion.expandHorizontalEnter(actionReducedMotion, bouncy = true),
+                        exit = Motion.shrinkHorizontalExit(actionReducedMotion),
                     ) {
                         StatusBadge(
                             text = "未保存",
@@ -381,7 +366,7 @@ private fun AppRuleScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .tactilePressScale(resetInteraction, pressedScale = 0.98f),
+                                .pressScale(resetInteraction),
                         ) {
                             Text(
                                 text = "恢复继承全局设置",
@@ -399,7 +384,7 @@ private fun AppRuleScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .tactilePressScale(saveInteraction, pressedScale = 0.98f),
+                                .pressScale(saveInteraction),
                         ) {
                             Text(
                                 text = "保存专属规则",
@@ -415,7 +400,7 @@ private fun AppRuleScreen(
         val scheme = MaterialTheme.colorScheme
         val semantic = FluidTheme.semanticColors
         val view = LocalView.current
-        val motionEnabled = rememberMotionEnabled()
+        val reducedMotion = rememberReducedMotion()
 
         Column(
             modifier = Modifier
@@ -490,14 +475,20 @@ private fun AppRuleScreen(
                     title = "胶囊停留时间",
                     subtitle = "设置单条胶囊的保留时长；0 表示继承全局设置",
                     trailing = {
-                        StatusBadge(
-                            text = if (ttlMinutes == 0) {
-                                "继承全局（$globalDurationMinutes 分钟）"
-                            } else {
-                                "$ttlMinutes 分钟"
-                            },
-                            tone = if (ttlMinutes > 0) StatusTone.PRIMARY else StatusTone.NEUTRAL,
-                        )
+                        if (ttlMinutes == 0) {
+                            RollingStatusBadge(
+                                number = globalDurationMinutes,
+                                prefix = "继承全局（",
+                                suffix = " 分钟）",
+                                tone = StatusTone.NEUTRAL,
+                            )
+                        } else {
+                            RollingStatusBadge(
+                                number = ttlMinutes,
+                                suffix = " 分钟",
+                                tone = StatusTone.PRIMARY,
+                            )
+                        }
                     },
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -506,12 +497,16 @@ private fun AppRuleScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val decTtlInteraction = remember { MutableInteractionSource() }
+                    val incTtlInteraction = remember { MutableInteractionSource() }
                     FilledTonalIconButton(
                         onClick = {
                             view.performTickHaptic()
                             ttlMinutes = (ttlMinutes - 1).coerceAtLeast(0)
                         },
                         enabled = ttlMinutes > 0,
+                        interactionSource = decTtlInteraction,
+                        modifier = Modifier.pressScale(decTtlInteraction, enabled = ttlMinutes > 0),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Remove,
@@ -537,6 +532,8 @@ private fun AppRuleScreen(
                             ttlMinutes = (ttlMinutes + 1).coerceAtMost(30)
                         },
                         enabled = ttlMinutes < 30,
+                        interactionSource = incTtlInteraction,
+                        modifier = Modifier.pressScale(incTtlInteraction, enabled = ttlMinutes < 30),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
@@ -579,7 +576,11 @@ private fun AppRuleScreen(
                         )
                     }
                 }
-                AnimatedVisibility(visible = ttlMinutes > 0 && ttlMinutes > globalDurationMinutes) {
+                AnimatedVisibility(
+                    visible = ttlMinutes > 0 && ttlMinutes > globalDurationMinutes,
+                    enter = Motion.expandVerticalEnter(reducedMotion, bouncy = true),
+                    exit = Motion.shrinkVerticalExit(reducedMotion),
+                ) {
                     Column {
                         Spacer(modifier = Modifier.height(10.dp))
                         ContextBanner(
@@ -634,8 +635,9 @@ private fun AppRuleScreen(
                     title = "正文最大长度",
                     subtitle = "控制截断后展示在胶囊正文中的最大字符数",
                     trailing = {
-                        StatusBadge(
-                            text = "$maxBodyChars 字",
+                        RollingStatusBadge(
+                            number = maxBodyChars,
+                            suffix = " 字",
                             tone = if (maxBodyChars == AppRule.DEFAULT_MAX_BODY_CHARS) {
                                 StatusTone.NEUTRAL
                             } else {
@@ -650,12 +652,16 @@ private fun AppRuleScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val decBodyInteraction = remember { MutableInteractionSource() }
+                    val incBodyInteraction = remember { MutableInteractionSource() }
                     FilledTonalIconButton(
                         onClick = {
                             view.performTickHaptic()
                             maxBodyChars = (maxBodyChars - 10).coerceAtLeast(20)
                         },
                         enabled = maxBodyChars > 20,
+                        interactionSource = decBodyInteraction,
+                        modifier = Modifier.pressScale(decBodyInteraction, enabled = maxBodyChars > 20),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Remove,
@@ -680,6 +686,8 @@ private fun AppRuleScreen(
                             maxBodyChars = (maxBodyChars + 10).coerceAtMost(500)
                         },
                         enabled = maxBodyChars < 500,
+                        interactionSource = incBodyInteraction,
+                        modifier = Modifier.pressScale(incBodyInteraction, enabled = maxBodyChars < 500),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,

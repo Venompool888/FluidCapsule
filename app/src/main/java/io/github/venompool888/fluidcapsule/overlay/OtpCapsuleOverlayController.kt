@@ -1,7 +1,7 @@
 package io.github.venompool888.fluidcapsule.overlay
 
-import android.annotation.SuppressLint
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.ColorStateList
@@ -24,12 +24,11 @@ import android.view.DisplayCutout
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -41,15 +40,19 @@ import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
 import io.github.venompool888.fluidcapsule.settings.UserSettings
-import io.github.venompool888.fluidcapsule.ui.theme.isMotionEnabled
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.ViewSpringProperty
+import io.github.venompool888.fluidcapsule.ui.motion.ViewSpringTarget
+import io.github.venompool888.fluidcapsule.ui.motion.animateColorArgb
+import io.github.venompool888.fluidcapsule.ui.motion.animateSprings
+import io.github.venompool888.fluidcapsule.ui.motion.cancelSprings
+import io.github.venompool888.fluidcapsule.ui.motion.isReducedMotion
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal object OtpCapsuleOverlayController {
     private const val COPY_CONFIRM_HOLD_MS = 850L
-    private const val ENTER_DURATION_MS = 180L
-    private const val EXIT_DURATION_MS = 130L
     private const val EMERALD_SUCCESS_COLOR = 0xFF0F7E6A.toInt()
     private const val ISLAND_COPY_MINT = 0xFF2AD4B8.toInt()
     private const val PITCH_BLACK = 0xFF000000.toInt()
@@ -67,6 +70,7 @@ internal object OtpCapsuleOverlayController {
 
     private var autoDismissRunnable: Runnable? = null
     private var morphRemoveRunnable: Runnable? = null
+    private var badgeColorAnimator: ValueAnimator? = null
 
     fun isActiveForEvent(eventId: String): Boolean = activeEventId == eventId
 
@@ -199,8 +203,8 @@ internal object OtpCapsuleOverlayController {
 
         bindTouchInteractions(appContext, refs, effectivePresentation)
 
-        val motionEnabled = isMotionEnabled(appContext)
-        if (!motionEnabled) {
+        val reducedMotion = isReducedMotion(appContext)
+        if (reducedMotion) {
             refs.pill.visibility = View.VISIBLE
             refs.pill.alpha = 1f
             refs.pill.scaleX = 1f
@@ -213,30 +217,33 @@ internal object OtpCapsuleOverlayController {
                 refs.pill.pivotX = refs.pill.width / 2f
                 refs.pill.pivotY = refs.pill.height / 2f
                 refs.pill.alpha = 0f
-                refs.pill.scaleX = 0.78f
-                refs.pill.scaleY = 0.95f
+                refs.pill.scaleX = 0.9f
+                refs.pill.scaleY = 0.9f
                 refs.pill.visibility = View.VISIBLE
-                refs.pill.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(ENTER_DURATION_MS)
-                    .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
-                    .start()
+                refs.pill.animateSprings(
+                    ViewSpringTarget(ViewSpringProperty.ALPHA, 1f, Motion.SmoothConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_X, 1f, Motion.BouncyConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_Y, 1f, Motion.BouncyConfig),
+                )
             }
         } else {
-            refs.pill.alpha = 0f
-            refs.pill.scaleX = 0.94f
-            refs.pill.scaleY = 0.94f
-            refs.pill.translationY = -dp(appContext, 12f).toFloat()
-            refs.pill.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(ENTER_DURATION_MS)
-                .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
-                .start()
+            refs.pill.visibility = View.INVISIBLE
+            refs.pill.post {
+                if (activeViewRef?.get() !== refs.root) return@post
+                refs.pill.pivotX = refs.pill.width / 2f
+                refs.pill.pivotY = refs.pill.height / 2f
+                refs.pill.alpha = 0f
+                refs.pill.scaleX = 0.9f
+                refs.pill.scaleY = 0.9f
+                refs.pill.translationY = -dp(appContext, 12f).toFloat()
+                refs.pill.visibility = View.VISIBLE
+                refs.pill.animateSprings(
+                    ViewSpringTarget(ViewSpringProperty.TRANSLATION_Y, 0f, Motion.SmoothConfig),
+                    ViewSpringTarget(ViewSpringProperty.ALPHA, 1f, Motion.SmoothConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_X, 1f, Motion.BouncyConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_Y, 1f, Motion.BouncyConfig),
+                )
+            }
         }
 
         val autoDismiss = Runnable {
@@ -257,45 +264,58 @@ internal object OtpCapsuleOverlayController {
     ) {
         val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop.toFloat()
         val swipeThresholdPx = dp(appContext, 24f).toFloat()
-        val motionEnabled = isMotionEnabled(appContext)
+        val dismissFlingVelocityPx = dp(appContext, 420f).toFloat()
         var downRawY = 0f
         var downRawX = 0f
         var dragging = false
+        var velocityTracker: VelocityTracker? = null
+
+        fun recordRawMovement(event: MotionEvent) {
+            val tracker = velocityTracker ?: return
+            val rawCopy = MotionEvent.obtain(event)
+            rawCopy.setLocation(event.rawX, event.rawY)
+            tracker.addMovement(rawCopy)
+            rawCopy.recycle()
+        }
 
         refs.pill.setOnTouchListener { view, event ->
             if (isConfirmingCopy) return@setOnTouchListener true
+            val reducedMotion = isReducedMotion(appContext)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = event.rawX
                     downRawY = event.rawY
                     dragging = false
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain()
+                    recordRawMovement(event)
                     view.isPressed = true
-                    if (motionEnabled) {
+                    if (!reducedMotion) {
                         view.pivotX = view.width / 2f
                         view.pivotY = view.height / 2f
-                        view.animate().cancel()
-                        view.animate()
-                            .scaleX(0.97f)
-                            .scaleY(0.97f)
-                            .setDuration(90L)
-                            .setInterpolator(DecelerateInterpolator())
-                            .start()
+                        view.animateSprings(
+                            ViewSpringTarget(ViewSpringProperty.SCALE_X, Motion.PRESSED_SCALE, Motion.SnappyConfig),
+                            ViewSpringTarget(ViewSpringProperty.SCALE_Y, Motion.PRESSED_SCALE, Motion.SnappyConfig),
+                        )
                     }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    recordRawMovement(event)
                     val deltaY = event.rawY - downRawY
                     val deltaX = event.rawX - downRawX
                     if (!dragging && (abs(deltaY) > touchSlop || abs(deltaX) > touchSlop)) {
                         dragging = true
                         view.isPressed = false
-                        if (motionEnabled) {
-                            view.animate().cancel()
-                            view.animate()
-                                .scaleX(1f)
-                                .scaleY(1f)
-                                .setDuration(90L)
-                                .start()
+                        view.cancelSprings()
+                        if (!reducedMotion) {
+                            view.animateSprings(
+                                ViewSpringTarget(ViewSpringProperty.SCALE_X, 1f, Motion.SnappyConfig),
+                                ViewSpringTarget(ViewSpringProperty.SCALE_Y, 1f, Motion.SnappyConfig),
+                            )
+                        } else {
+                            view.scaleX = 1f
+                            view.scaleY = 1f
                         }
                     }
                     if (dragging) {
@@ -305,46 +325,54 @@ internal object OtpCapsuleOverlayController {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    recordRawMovement(event)
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val velocityY = velocityTracker?.yVelocity ?: 0f
+                    velocityTracker?.recycle()
+                    velocityTracker = null
                     view.isPressed = false
                     if (!dragging) {
                         handleTapCopy(appContext, refs, presentation)
-                    } else if (view.translationY < -swipeThresholdPx) {
+                    } else if (view.translationY < -swipeThresholdPx || velocityY < -dismissFlingVelocityPx) {
                         CapsuleCoordinator.consume(appContext, presentation.eventId)
-                        animateOutAndRemove(refs.root, isSwipeDismiss = true, isIsland = refs.isIsland)
-                    } else if (motionEnabled) {
-                        view.animate()
-                            .translationY(0f)
-                            .alpha(1f)
-                            .scaleX(1f)
-                            .scaleY(1f)
-                            .setDuration(160L)
-                            .setInterpolator(DecelerateInterpolator())
-                            .start()
+                        animateOutAndRemove(
+                            targetRoot = refs.root,
+                            isSwipeDismiss = true,
+                            isIsland = refs.isIsland,
+                            initialVelocityY = velocityY,
+                        )
                     } else {
-                        view.translationY = 0f
-                        view.alpha = 1f
-                        view.scaleX = 1f
-                        view.scaleY = 1f
+                        view.animateSprings(
+                            ViewSpringTarget(
+                                property = ViewSpringProperty.TRANSLATION_Y,
+                                targetValue = 0f,
+                                config = Motion.SmoothConfig,
+                                initialVelocity = velocityY,
+                            ),
+                            ViewSpringTarget(ViewSpringProperty.ALPHA, 1f, Motion.SmoothConfig),
+                            ViewSpringTarget(ViewSpringProperty.SCALE_X, 1f, Motion.SnappyConfig),
+                            ViewSpringTarget(ViewSpringProperty.SCALE_Y, 1f, Motion.SnappyConfig),
+                        )
                     }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val velocityY = velocityTracker?.yVelocity ?: 0f
+                    velocityTracker?.recycle()
+                    velocityTracker = null
                     view.isPressed = false
-                    if (motionEnabled) {
-                        view.animate()
-                            .translationY(0f)
-                            .alpha(1f)
-                            .scaleX(1f)
-                            .scaleY(1f)
-                            .setDuration(150L)
-                            .setInterpolator(DecelerateInterpolator())
-                            .start()
-                    } else {
-                        view.translationY = 0f
-                        view.alpha = 1f
-                        view.scaleX = 1f
-                        view.scaleY = 1f
-                    }
+                    view.animateSprings(
+                        ViewSpringTarget(
+                            property = ViewSpringProperty.TRANSLATION_Y,
+                            targetValue = 0f,
+                            config = Motion.SmoothConfig,
+                            initialVelocity = velocityY,
+                        ),
+                        ViewSpringTarget(ViewSpringProperty.ALPHA, 1f, Motion.SmoothConfig),
+                        ViewSpringTarget(ViewSpringProperty.SCALE_X, 1f, Motion.SnappyConfig),
+                        ViewSpringTarget(ViewSpringProperty.SCALE_Y, 1f, Motion.SnappyConfig),
+                    )
                     true
                 }
                 else -> false
@@ -362,23 +390,19 @@ internal object OtpCapsuleOverlayController {
         autoDismissRunnable?.let(mainHandler::removeCallbacks)
         autoDismissRunnable = null
 
-        val motionEnabled = isMotionEnabled(appContext)
+        val reducedMotion = isReducedMotion(appContext)
         refs.pill.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         OtpClipboardHelper.copyOtp(appContext, presentation.otp)
         activeEventId = null
         CapsuleCoordinator.consume(appContext, presentation.eventId)
 
-        if (motionEnabled) {
-            ValueAnimator.ofArgb(presentation.accentColor, EMERALD_SUCCESS_COLOR).apply {
-                duration = 160L
-                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-                addUpdateListener { anim ->
-                    refs.badgeBackground.setColor(anim.animatedValue as Int)
-                }
-                start()
-            }
-        } else {
-            refs.badgeBackground.setColor(EMERALD_SUCCESS_COLOR)
+        badgeColorAnimator = animateColorArgb(
+            context = appContext,
+            fromColor = presentation.accentColor,
+            toColor = EMERALD_SUCCESS_COLOR,
+            previous = badgeColorAnimator,
+        ) { color ->
+            refs.badgeBackground.setColor(color)
         }
         val checkDrawable = appContext.getDrawable(R.drawable.ic_check)?.mutate()?.apply {
             setTint(Color.WHITE)
@@ -403,22 +427,23 @@ internal object OtpCapsuleOverlayController {
             refs.otpView.letterSpacing = 0.02f
         }
 
-        if (motionEnabled) {
+        if (!reducedMotion) {
             refs.pill.pivotX = refs.pill.width / 2f
             refs.pill.pivotY = refs.pill.height / 2f
-            refs.pill.animate().cancel()
-            refs.pill.animate()
-                .scaleX(1.015f)
-                .scaleY(1.015f)
-                .setDuration(80L)
-                .withEndAction {
-                    refs.pill.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .setDuration(90L)
-                        .start()
-                }
-                .start()
+            refs.pill.animateSprings(
+                ViewSpringTarget(
+                    property = ViewSpringProperty.SCALE_X,
+                    targetValue = 1f,
+                    config = Motion.BouncyConfig,
+                    initialVelocity = 0.3f,
+                ),
+                ViewSpringTarget(
+                    property = ViewSpringProperty.SCALE_Y,
+                    targetValue = 1f,
+                    config = Motion.BouncyConfig,
+                    initialVelocity = 0.3f,
+                ),
+            )
         } else {
             refs.pill.scaleX = 1f
             refs.pill.scaleY = 1f
@@ -437,51 +462,66 @@ internal object OtpCapsuleOverlayController {
         targetRoot: View,
         isSwipeDismiss: Boolean = false,
         isIsland: Boolean = false,
+        initialVelocityY: Float = 0f,
     ) {
         autoDismissRunnable?.let(mainHandler::removeCallbacks)
         autoDismissRunnable = null
         morphRemoveRunnable?.let(mainHandler::removeCallbacks)
         morphRemoveRunnable = null
+        badgeColorAnimator?.cancel()
+        badgeColorAnimator = null
         if (activeViewRef?.get() !== targetRoot) return
 
-        if (!isMotionEnabled(targetRoot.context)) {
+        if (isReducedMotion(targetRoot.context)) {
             removeOverlayImmediate()
             return
         }
 
         val pill = (targetRoot as? FrameLayout)?.getChildAt(0) ?: targetRoot
-        pill.animate().cancel()
-        val animator = pill.animate()
-            .setDuration(EXIT_DURATION_MS)
-            .setInterpolator(PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
-            .withEndAction {
-                if (activeViewRef?.get() === targetRoot) {
-                    removeOverlayImmediate()
-                }
+        val onSettled = {
+            if (activeViewRef?.get() === targetRoot) {
+                removeOverlayImmediate()
             }
+        }
         when {
             isSwipeDismiss -> {
-                animator
-                    .translationY(-dp(targetRoot.context, 12f).toFloat())
-                    .alpha(0f)
+                pill.animateSprings(
+                    ViewSpringTarget(
+                        property = ViewSpringProperty.TRANSLATION_Y,
+                        targetValue = -dp(targetRoot.context, 40f).toFloat(),
+                        config = Motion.SmoothConfig,
+                        initialVelocity = initialVelocityY.coerceAtMost(0f),
+                    ),
+                    ViewSpringTarget(ViewSpringProperty.ALPHA, 0f, Motion.SnappyConfig),
+                    onEnd = onSettled,
+                )
             }
             isIsland -> {
                 pill.pivotX = pill.width / 2f
                 pill.pivotY = pill.height / 2f
-                animator
-                    .alpha(0f)
-                    .scaleX(0.78f)
-                    .scaleY(0.95f)
+                pill.animateSprings(
+                    ViewSpringTarget(ViewSpringProperty.ALPHA, 0f, Motion.SnappyConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_X, 0.86f, Motion.SmoothConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_Y, 0.94f, Motion.SmoothConfig),
+                    onEnd = onSettled,
+                )
             }
             else -> {
-                animator
-                    .translationY(-dp(targetRoot.context, 12f).toFloat())
-                    .alpha(0f)
-                    .scaleX(0.94f)
-                    .scaleY(0.94f)
+                pill.pivotX = pill.width / 2f
+                pill.pivotY = pill.height / 2f
+                pill.animateSprings(
+                    ViewSpringTarget(
+                        property = ViewSpringProperty.TRANSLATION_Y,
+                        targetValue = -dp(targetRoot.context, 12f).toFloat(),
+                        config = Motion.SmoothConfig,
+                    ),
+                    ViewSpringTarget(ViewSpringProperty.ALPHA, 0f, Motion.SnappyConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_X, 0.92f, Motion.SmoothConfig),
+                    ViewSpringTarget(ViewSpringProperty.SCALE_Y, 0.92f, Motion.SmoothConfig),
+                    onEnd = onSettled,
+                )
             }
         }
-        animator.start()
     }
 
     private fun removeOverlayImmediate() {
@@ -489,6 +529,8 @@ internal object OtpCapsuleOverlayController {
         autoDismissRunnable = null
         morphRemoveRunnable?.let(mainHandler::removeCallbacks)
         morphRemoveRunnable = null
+        badgeColorAnimator?.cancel()
+        badgeColorAnimator = null
 
         val view = activeViewRef?.get()
         activeViewRef = null
@@ -497,6 +539,7 @@ internal object OtpCapsuleOverlayController {
         isConfirmingCopy = false
 
         if (view != null) {
+            ((view as? FrameLayout)?.getChildAt(0) ?: view).cancelSprings()
             val wm = view.context.getSystemService(WindowManager::class.java)
             if (wm != null) {
                 runCatching { wm.removeViewImmediate(view) }

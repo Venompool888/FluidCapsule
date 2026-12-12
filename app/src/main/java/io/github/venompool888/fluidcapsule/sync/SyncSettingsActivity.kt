@@ -10,7 +10,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,6 +107,10 @@ import io.github.venompool888.fluidcapsule.ui.components.SectionLabel
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
+import io.github.venompool888.fluidcapsule.ui.motion.pressScale
+import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
 import io.github.venompool888.fluidcapsule.ui.theme.configureEdgeToEdgeForTheme
 import io.github.venompool888.fluidcapsule.ui.theme.isDarkThemeForContext
@@ -480,6 +492,7 @@ private fun SyncSettingsScreen(
     }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val reducedMotion = rememberReducedMotion()
     val isBusy = isConnecting || isRefreshingDevices || isPulling || isDisconnecting || pendingDeviceIds.isNotEmpty()
     var showDisconnectDialog by remember { mutableStateOf(false) }
 
@@ -524,7 +537,11 @@ private fun SyncSettingsScreen(
                         }
                     },
                 )
-                AnimatedVisibility(visible = isBusy) {
+                AnimatedVisibility(
+                    visible = isBusy,
+                    enter = Motion.expandVerticalEnter(reducedMotion),
+                    exit = Motion.shrinkVerticalExit(reducedMotion),
+                ) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
@@ -539,6 +556,16 @@ private fun SyncSettingsScreen(
         ) {
             AnimatedContent(
                 targetState = snapshot.isConnected,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        (fadeIn(snap()) togetherWith fadeOut(snap())).using(SizeTransform(clip = false))
+                    } else {
+                        (
+                            fadeIn(Motion.Smooth) + scaleIn(Motion.Smooth, initialScale = 0.96f)
+                                togetherWith fadeOut(Motion.Snappy)
+                            ).using(SizeTransform(clip = false))
+                    }
+                },
                 label = "SyncConnectionState",
             ) { connected ->
                 if (connected) {
@@ -763,12 +790,15 @@ private fun DisconnectedSyncContent(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+            val connectInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = { onConnect(passwordDraft) },
                 enabled = !isConnecting,
+                interactionSource = connectInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 50.dp),
+                    .heightIn(min = 50.dp)
+                    .pressScale(connectInteraction, enabled = !isConnecting),
             ) {
                 Text(if (isConnecting) "连接中…" else "连接")
             }
@@ -1000,10 +1030,16 @@ private fun ConnectedSyncContent(
             }
         }
 
+        val ruleCardInteraction = remember { MutableInteractionSource() }
         TonalSectionCard(
             modifier = Modifier
+                .pressScale(ruleCardInteraction)
                 .clip(RoundedCornerShape(22.dp))
-                .clickable(onClick = onOpenSyncedSmsRule),
+                .clickable(
+                    interactionSource = ruleCardInteraction,
+                    indication = LocalIndication.current,
+                    onClick = onOpenSyncedSmsRule,
+                ),
             containerColor = scheme.surfaceContainerLow,
         ) {
             Row(
@@ -1068,12 +1104,18 @@ private fun ConnectedSyncContent(
                         val checked = optimisticReceiveFrom[device.id] ?: (device.id in state.receiveFrom)
                         val deviceBusy = device.id in pendingDeviceIds
                         val enabled = !deviceBusy && !isDisconnecting
+                        val deviceRowInteraction = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 56.dp)
+                                .pressScale(deviceRowInteraction, enabled = enabled)
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable(enabled = enabled) {
+                                .clickable(
+                                    interactionSource = deviceRowInteraction,
+                                    indication = LocalIndication.current,
+                                    enabled = enabled,
+                                ) {
                                     onToggleDevice(device, !checked)
                                 }
                                 .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -1119,31 +1161,41 @@ private fun ConnectedSyncContent(
             }
         }
 
+        val pullInteraction = remember { MutableInteractionSource() }
+        val pullEnabled = !isPulling && !isDisconnecting
         FilledTonalButton(
             onClick = onPullNow,
-            enabled = !isPulling && !isDisconnecting,
+            enabled = pullEnabled,
+            interactionSource = pullInteraction,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 50.dp),
+                .heightIn(min = 50.dp)
+                .pressScale(pullInteraction, enabled = pullEnabled),
         ) {
-            val label = when {
-                isPulling -> "同步中…"
-                lastPullCount != null -> "已同步 $lastPullCount 条 · 立即同步"
-                else -> "立即同步"
+            when {
+                isPulling -> Text("同步中…")
+                lastPullCount != null -> RollingNumberText(
+                    number = lastPullCount,
+                    prefix = "已同步 ",
+                    suffix = " 条 · 立即同步",
+                )
+                else -> Text("立即同步")
             }
-            Text(label)
         }
 
+        val disconnectInteraction = remember { MutableInteractionSource() }
         Button(
             onClick = onRequestDisconnect,
             enabled = !isDisconnecting,
+            interactionSource = disconnectInteraction,
             colors = ButtonDefaults.buttonColors(
                 containerColor = scheme.errorContainer,
                 contentColor = scheme.onErrorContainer,
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 50.dp),
+                .heightIn(min = 50.dp)
+                .pressScale(disconnectInteraction, enabled = !isDisconnecting),
         ) {
             Text(if (isDisconnecting) "正在断开…" else "断开连接")
         }
