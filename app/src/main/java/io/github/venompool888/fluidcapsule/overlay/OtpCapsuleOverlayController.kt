@@ -1,6 +1,7 @@
 package io.github.venompool888.fluidcapsule.overlay
 
 import android.annotation.SuppressLint
+import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.ColorStateList
@@ -28,7 +29,7 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -40,14 +41,15 @@ import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
 import io.github.venompool888.fluidcapsule.settings.UserSettings
+import io.github.venompool888.fluidcapsule.ui.theme.isMotionEnabled
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal object OtpCapsuleOverlayController {
     private const val COPY_CONFIRM_HOLD_MS = 850L
-    private const val ENTER_DURATION_MS = 260L
-    private const val EXIT_DURATION_MS = 180L
+    private const val ENTER_DURATION_MS = 180L
+    private const val EXIT_DURATION_MS = 130L
     private const val EMERALD_SUCCESS_COLOR = 0xFF0F7E6A.toInt()
     private const val ISLAND_COPY_MINT = 0xFF2AD4B8.toInt()
     private const val PITCH_BLACK = 0xFF000000.toInt()
@@ -197,36 +199,43 @@ internal object OtpCapsuleOverlayController {
 
         bindTouchInteractions(appContext, refs, effectivePresentation)
 
-        if (refs.isIsland) {
+        val motionEnabled = isMotionEnabled(appContext)
+        if (!motionEnabled) {
+            refs.pill.visibility = View.VISIBLE
+            refs.pill.alpha = 1f
+            refs.pill.scaleX = 1f
+            refs.pill.scaleY = 1f
+            refs.pill.translationY = 0f
+        } else if (refs.isIsland) {
             refs.pill.visibility = View.INVISIBLE
             refs.pill.post {
                 if (activeViewRef?.get() !== refs.root) return@post
                 refs.pill.pivotX = refs.pill.width / 2f
                 refs.pill.pivotY = refs.pill.height / 2f
                 refs.pill.alpha = 0f
-                refs.pill.scaleX = 0.45f
-                refs.pill.scaleY = 0.85f
+                refs.pill.scaleX = 0.78f
+                refs.pill.scaleY = 0.95f
                 refs.pill.visibility = View.VISIBLE
                 refs.pill.animate()
                     .alpha(1f)
                     .scaleX(1f)
                     .scaleY(1f)
                     .setDuration(ENTER_DURATION_MS)
-                    .setInterpolator(OvershootInterpolator(0.95f))
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
                     .start()
             }
         } else {
             refs.pill.alpha = 0f
-            refs.pill.scaleX = 0.86f
-            refs.pill.scaleY = 0.86f
-            refs.pill.translationY = -dp(appContext, 24f).toFloat()
+            refs.pill.scaleX = 0.94f
+            refs.pill.scaleY = 0.94f
+            refs.pill.translationY = -dp(appContext, 12f).toFloat()
             refs.pill.animate()
                 .translationY(0f)
                 .alpha(1f)
                 .scaleX(1f)
                 .scaleY(1f)
                 .setDuration(ENTER_DURATION_MS)
-                .setInterpolator(OvershootInterpolator(1.05f))
+                .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
                 .start()
         }
 
@@ -248,6 +257,7 @@ internal object OtpCapsuleOverlayController {
     ) {
         val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop.toFloat()
         val swipeThresholdPx = dp(appContext, 24f).toFloat()
+        val motionEnabled = isMotionEnabled(appContext)
         var downRawY = 0f
         var downRawX = 0f
         var dragging = false
@@ -260,6 +270,17 @@ internal object OtpCapsuleOverlayController {
                     downRawY = event.rawY
                     dragging = false
                     view.isPressed = true
+                    if (motionEnabled) {
+                        view.pivotX = view.width / 2f
+                        view.pivotY = view.height / 2f
+                        view.animate().cancel()
+                        view.animate()
+                            .scaleX(0.97f)
+                            .scaleY(0.97f)
+                            .setDuration(90L)
+                            .setInterpolator(DecelerateInterpolator())
+                            .start()
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -268,9 +289,18 @@ internal object OtpCapsuleOverlayController {
                     if (!dragging && (abs(deltaY) > touchSlop || abs(deltaX) > touchSlop)) {
                         dragging = true
                         view.isPressed = false
+                        if (motionEnabled) {
+                            view.animate().cancel()
+                            view.animate()
+                                .scaleX(1f)
+                                .scaleY(1f)
+                                .setDuration(90L)
+                                .start()
+                        }
                     }
                     if (dragging) {
                         view.translationY = deltaY.coerceAtMost(0f)
+                        view.alpha = 1f - (abs(view.translationY) / (swipeThresholdPx * 2.5f)).coerceIn(0f, 0.45f)
                     }
                     true
                 }
@@ -281,22 +311,40 @@ internal object OtpCapsuleOverlayController {
                     } else if (view.translationY < -swipeThresholdPx) {
                         CapsuleCoordinator.consume(appContext, presentation.eventId)
                         animateOutAndRemove(refs.root, isSwipeDismiss = true, isIsland = refs.isIsland)
-                    } else {
+                    } else if (motionEnabled) {
                         view.animate()
                             .translationY(0f)
-                            .setDuration(150L)
+                            .alpha(1f)
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(160L)
                             .setInterpolator(DecelerateInterpolator())
                             .start()
+                    } else {
+                        view.translationY = 0f
+                        view.alpha = 1f
+                        view.scaleX = 1f
+                        view.scaleY = 1f
                     }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     view.isPressed = false
-                    view.animate()
-                        .translationY(0f)
-                        .setDuration(150L)
-                        .setInterpolator(DecelerateInterpolator())
-                        .start()
+                    if (motionEnabled) {
+                        view.animate()
+                            .translationY(0f)
+                            .alpha(1f)
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(150L)
+                            .setInterpolator(DecelerateInterpolator())
+                            .start()
+                    } else {
+                        view.translationY = 0f
+                        view.alpha = 1f
+                        view.scaleX = 1f
+                        view.scaleY = 1f
+                    }
                     true
                 }
                 else -> false
@@ -314,12 +362,24 @@ internal object OtpCapsuleOverlayController {
         autoDismissRunnable?.let(mainHandler::removeCallbacks)
         autoDismissRunnable = null
 
+        val motionEnabled = isMotionEnabled(appContext)
         refs.pill.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         OtpClipboardHelper.copyOtp(appContext, presentation.otp)
         activeEventId = null
         CapsuleCoordinator.consume(appContext, presentation.eventId)
 
-        refs.badgeBackground.setColor(EMERALD_SUCCESS_COLOR)
+        if (motionEnabled) {
+            ValueAnimator.ofArgb(presentation.accentColor, EMERALD_SUCCESS_COLOR).apply {
+                duration = 160L
+                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                addUpdateListener { anim ->
+                    refs.badgeBackground.setColor(anim.animatedValue as Int)
+                }
+                start()
+            }
+        } else {
+            refs.badgeBackground.setColor(EMERALD_SUCCESS_COLOR)
+        }
         val checkDrawable = appContext.getDrawable(R.drawable.ic_check)?.mutate()?.apply {
             setTint(Color.WHITE)
         }
@@ -343,20 +403,26 @@ internal object OtpCapsuleOverlayController {
             refs.otpView.letterSpacing = 0.02f
         }
 
-        refs.pill.pivotX = refs.pill.width / 2f
-        refs.pill.pivotY = refs.pill.height / 2f
-        refs.pill.animate()
-            .scaleX(1.03f)
-            .scaleY(1.03f)
-            .setDuration(110L)
-            .withEndAction {
-                refs.pill.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(110L)
-                    .start()
-            }
-            .start()
+        if (motionEnabled) {
+            refs.pill.pivotX = refs.pill.width / 2f
+            refs.pill.pivotY = refs.pill.height / 2f
+            refs.pill.animate().cancel()
+            refs.pill.animate()
+                .scaleX(1.015f)
+                .scaleY(1.015f)
+                .setDuration(80L)
+                .withEndAction {
+                    refs.pill.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(90L)
+                        .start()
+                }
+                .start()
+        } else {
+            refs.pill.scaleX = 1f
+            refs.pill.scaleY = 1f
+        }
 
         val finishMorph = Runnable {
             if (activeViewRef?.get() === refs.root) {
@@ -378,11 +444,16 @@ internal object OtpCapsuleOverlayController {
         morphRemoveRunnable = null
         if (activeViewRef?.get() !== targetRoot) return
 
+        if (!isMotionEnabled(targetRoot.context)) {
+            removeOverlayImmediate()
+            return
+        }
+
         val pill = (targetRoot as? FrameLayout)?.getChildAt(0) ?: targetRoot
         pill.animate().cancel()
         val animator = pill.animate()
             .setDuration(EXIT_DURATION_MS)
-            .setInterpolator(DecelerateInterpolator())
+            .setInterpolator(PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
             .withEndAction {
                 if (activeViewRef?.get() === targetRoot) {
                     removeOverlayImmediate()
@@ -391,7 +462,7 @@ internal object OtpCapsuleOverlayController {
         when {
             isSwipeDismiss -> {
                 animator
-                    .translationY(-dp(targetRoot.context, 24f).toFloat())
+                    .translationY(-dp(targetRoot.context, 12f).toFloat())
                     .alpha(0f)
             }
             isIsland -> {
@@ -399,15 +470,15 @@ internal object OtpCapsuleOverlayController {
                 pill.pivotY = pill.height / 2f
                 animator
                     .alpha(0f)
-                    .scaleX(0.45f)
-                    .scaleY(0.85f)
+                    .scaleX(0.78f)
+                    .scaleY(0.95f)
             }
             else -> {
                 animator
-                    .translationY(-dp(targetRoot.context, 18f).toFloat())
+                    .translationY(-dp(targetRoot.context, 12f).toFloat())
                     .alpha(0f)
-                    .scaleX(0.90f)
-                    .scaleY(0.90f)
+                    .scaleX(0.94f)
+                    .scaleY(0.94f)
             }
         }
         animator.start()

@@ -9,6 +9,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -68,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,8 +89,13 @@ import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
+import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
 import io.github.venompool888.fluidcapsule.ui.theme.configureEdgeToEdgeForTheme
+import io.github.venompool888.fluidcapsule.ui.theme.performConfirmHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
+import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
 import io.github.venompool888.fluidcapsule.ui.theme.isDarkThemeForContext
 import io.github.venompool888.fluidcapsule.ui.withFluidThemeMode
 import kotlinx.coroutines.launch
@@ -313,7 +326,22 @@ private fun AppRuleScreen(
                     }
                 },
                 actions = {
-                    if (isDirty) {
+                    val actionMotion = rememberMotionEnabled()
+                    AnimatedVisibility(
+                        visible = isDirty,
+                        enter = if (actionMotion) {
+                            fadeIn(tween(FluidMotion.DURATION_QUICK)) +
+                                expandHorizontally(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate))
+                        } else {
+                            fadeIn(snap())
+                        },
+                        exit = if (actionMotion) {
+                            fadeOut(tween(100)) +
+                                shrinkHorizontally(tween(FluidMotion.DURATION_QUICK))
+                        } else {
+                            fadeOut(snap())
+                        },
+                    ) {
                         StatusBadge(
                             text = "未保存",
                             tone = StatusTone.WARNING,
@@ -325,6 +353,9 @@ private fun AppRuleScreen(
             )
         },
         bottomBar = {
+            val bottomView = LocalView.current
+            val resetInteraction = remember { MutableInteractionSource() }
+            val saveInteraction = remember { MutableInteractionSource() }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 2.dp,
@@ -341,11 +372,16 @@ private fun AppRuleScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         OutlinedButton(
-                            onClick = { showResetDialog = true },
+                            onClick = {
+                                bottomView.performTickHaptic()
+                                showResetDialog = true
+                            },
+                            interactionSource = resetInteraction,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp),
+                                .heightIn(min = 48.dp)
+                                .tactilePressScale(resetInteraction, pressedScale = 0.98f),
                         ) {
                             Text(
                                 text = "恢复继承全局设置",
@@ -354,11 +390,16 @@ private fun AppRuleScreen(
                             )
                         }
                         Button(
-                            onClick = ::saveRule,
+                            onClick = {
+                                bottomView.performConfirmHaptic()
+                                saveRule()
+                            },
+                            interactionSource = saveInteraction,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp),
+                                .heightIn(min = 48.dp)
+                                .tactilePressScale(saveInteraction, pressedScale = 0.98f),
                         ) {
                             Text(
                                 text = "保存专属规则",
@@ -373,6 +414,8 @@ private fun AppRuleScreen(
     ) { innerPadding ->
         val scheme = MaterialTheme.colorScheme
         val semantic = FluidTheme.semanticColors
+        val view = LocalView.current
+        val motionEnabled = rememberMotionEnabled()
 
         Column(
             modifier = Modifier
@@ -464,7 +507,10 @@ private fun AppRuleScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilledTonalIconButton(
-                        onClick = { ttlMinutes = (ttlMinutes - 1).coerceAtLeast(0) },
+                        onClick = {
+                            view.performTickHaptic()
+                            ttlMinutes = (ttlMinutes - 1).coerceAtLeast(0)
+                        },
                         enabled = ttlMinutes > 0,
                     ) {
                         Icon(
@@ -474,13 +520,22 @@ private fun AppRuleScreen(
                     }
                     Slider(
                         value = ttlMinutes.toFloat(),
-                        onValueChange = { ttlMinutes = it.roundToInt().coerceIn(0, 30) },
+                        onValueChange = { value ->
+                            val next = value.roundToInt().coerceIn(0, 30)
+                            if (next != ttlMinutes) {
+                                view.performTickHaptic()
+                                ttlMinutes = next
+                            }
+                        },
                         valueRange = 0f..30f,
                         steps = 29,
                         modifier = Modifier.weight(1f),
                     )
                     FilledTonalIconButton(
-                        onClick = { ttlMinutes = (ttlMinutes + 1).coerceAtMost(30) },
+                        onClick = {
+                            view.performTickHaptic()
+                            ttlMinutes = (ttlMinutes + 1).coerceAtMost(30)
+                        },
                         enabled = ttlMinutes < 30,
                     ) {
                         Icon(
@@ -505,7 +560,10 @@ private fun AppRuleScreen(
                         val selected = ttlMinutes == minutes
                         FilterChip(
                             selected = selected,
-                            onClick = { ttlMinutes = minutes },
+                            onClick = {
+                                view.performTickHaptic()
+                                ttlMinutes = minutes
+                            },
                             leadingIcon = if (selected) {
                                 {
                                     Icon(
@@ -550,7 +608,12 @@ private fun AppRuleScreen(
                     priorityOptions.forEachIndexed { index, (value, label) ->
                         SegmentedButton(
                             selected = priority == value,
-                            onClick = { priority = value },
+                            onClick = {
+                                if (priority != value) {
+                                    view.performTickHaptic()
+                                }
+                                priority = value
+                            },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
                                 count = priorityOptions.size,
@@ -588,7 +651,10 @@ private fun AppRuleScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilledTonalIconButton(
-                        onClick = { maxBodyChars = (maxBodyChars - 10).coerceAtLeast(20) },
+                        onClick = {
+                            view.performTickHaptic()
+                            maxBodyChars = (maxBodyChars - 10).coerceAtLeast(20)
+                        },
                         enabled = maxBodyChars > 20,
                     ) {
                         Icon(
@@ -598,12 +664,21 @@ private fun AppRuleScreen(
                     }
                     Slider(
                         value = maxBodyChars.toFloat(),
-                        onValueChange = { maxBodyChars = it.roundToInt().coerceIn(20, 500) },
+                        onValueChange = { value ->
+                            val next = value.roundToInt().coerceIn(20, 500)
+                            if (next / 10 != maxBodyChars / 10) {
+                                view.performTickHaptic()
+                            }
+                            maxBodyChars = next
+                        },
                         valueRange = 20f..500f,
                         modifier = Modifier.weight(1f),
                     )
                     FilledTonalIconButton(
-                        onClick = { maxBodyChars = (maxBodyChars + 10).coerceAtMost(500) },
+                        onClick = {
+                            view.performTickHaptic()
+                            maxBodyChars = (maxBodyChars + 10).coerceAtMost(500)
+                        },
                         enabled = maxBodyChars < 500,
                     ) {
                         Icon(
@@ -621,7 +696,10 @@ private fun AppRuleScreen(
                         val selected = maxBodyChars == preset
                         FilterChip(
                             selected = selected,
-                            onClick = { maxBodyChars = preset },
+                            onClick = {
+                                view.performTickHaptic()
+                                maxBodyChars = preset
+                            },
                             leadingIcon = if (selected) {
                                 {
                                     Icon(
@@ -658,7 +736,12 @@ private fun AppRuleScreen(
                     contentModes.forEachIndexed { index, (mode, label) ->
                         SegmentedButton(
                             selected = contentMode == mode,
-                            onClick = { contentMode = mode },
+                            onClick = {
+                                if (contentMode != mode) {
+                                    view.performTickHaptic()
+                                }
+                                contentMode = mode
+                            },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
                                 count = contentModes.size,

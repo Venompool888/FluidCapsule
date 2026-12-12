@@ -2,6 +2,9 @@ package io.github.venompool888.fluidcapsule.ui.components
 
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +67,10 @@ import io.github.venompool888.fluidcapsule.rules.RuleRuntime
 import io.github.venompool888.fluidcapsule.settings.AppRule
 import io.github.venompool888.fluidcapsule.ui.state.RuleSandboxEvaluator
 import io.github.venompool888.fluidcapsule.ui.state.SandboxResult
+import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
+import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -413,11 +420,30 @@ fun StatusBadge(
     modifier: Modifier = Modifier,
     leadingDot: Boolean = false,
 ) {
+    val motionEnabled = rememberMotionEnabled()
+    val colorSpec = if (motionEnabled) {
+        tween<Color>(
+            durationMillis = FluidMotion.DURATION_STANDARD,
+            easing = FluidMotion.StandardDecelerate,
+        )
+    } else {
+        snap()
+    }
+    val animatedContainerColor by animateColorAsState(
+        targetValue = containerColor,
+        animationSpec = colorSpec,
+        label = "badge_container_color",
+    )
+    val animatedContentColor by animateColorAsState(
+        targetValue = contentColor,
+        animationSpec = colorSpec,
+        label = "badge_content_color",
+    )
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = containerColor,
-        contentColor = contentColor,
+        color = animatedContainerColor,
+        contentColor = animatedContentColor,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -429,7 +455,7 @@ fun StatusBadge(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(contentColor),
+                        .background(animatedContentColor),
                 )
             }
             Text(
@@ -508,11 +534,17 @@ fun SettingSwitchRow(
     enabled: Boolean = true,
     switchContentDescription: String = title,
 ) {
+    val view = LocalView.current
+    val onToggle: (Boolean) -> Unit = { newValue ->
+        view.performTickHaptic()
+        onCheckedChange(newValue)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled) { onToggle(!checked) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -538,7 +570,7 @@ fun SettingSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = onToggle,
             enabled = enabled,
             modifier = Modifier.semantics {
                 contentDescription = switchContentDescription
@@ -607,6 +639,8 @@ fun RuleSandboxCard(
     }
     val semantic = FluidTheme.semanticColors
     val scheme = MaterialTheme.colorScheme
+    val view = LocalView.current
+    val motionEnabled = rememberMotionEnabled()
     val (resultBg, resultFg) = when (evaluation) {
         is SandboxResult.MatchedOtp -> semantic.successContainer to semantic.onSuccessContainer
         is SandboxResult.MatchedVerificationLink -> scheme.primaryContainer to scheme.onPrimaryContainer
@@ -617,6 +651,24 @@ fun RuleSandboxCard(
         is SandboxResult.EmptyInput,
         -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
     }
+    val colorSpec = if (motionEnabled) {
+        tween<Color>(
+            durationMillis = FluidMotion.DURATION_STANDARD,
+            easing = FluidMotion.StandardDecelerate,
+        )
+    } else {
+        snap()
+    }
+    val animatedResultBg by animateColorAsState(
+        targetValue = resultBg,
+        animationSpec = colorSpec,
+        label = "sandbox_result_bg",
+    )
+    val animatedResultFg by animateColorAsState(
+        targetValue = resultFg,
+        animationSpec = colorSpec,
+        label = "sandbox_result_fg",
+    )
 
     TonalSectionCard(
         modifier = modifier,
@@ -642,7 +694,12 @@ fun RuleSandboxCard(
             placeholder = { Text("输入测试通知正文…") },
             trailingIcon = {
                 if (sampleText.isNotEmpty()) {
-                    IconButton(onClick = { onSampleTextChange("") }) {
+                    IconButton(
+                        onClick = {
+                            view.performTickHaptic()
+                            onSampleTextChange("")
+                        },
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Clear,
                             contentDescription = "清空测试文本",
@@ -659,7 +716,10 @@ fun RuleSandboxCard(
         ) {
             RuleSandboxEvaluator.DEFAULT_SAMPLES.forEach { (label, text) ->
                 AssistChip(
-                    onClick = { onSampleTextChange(text) },
+                    onClick = {
+                        view.performTickHaptic()
+                        onSampleTextChange(text)
+                    },
                     label = { Text(text = "示例：$label") },
                 )
             }
@@ -669,8 +729,8 @@ fun RuleSandboxCard(
                 .fillMaxWidth()
                 .padding(top = 10.dp),
             shape = RoundedCornerShape(14.dp),
-            color = resultBg,
-            contentColor = resultFg,
+            color = animatedResultBg,
+            contentColor = animatedResultFg,
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -685,7 +745,7 @@ fun RuleSandboxCard(
                     Text(
                         text = "预览截断：${evaluation.previewText}…",
                         style = MaterialTheme.typography.bodySmall,
-                        color = resultFg.copy(alpha = 0.85f),
+                        color = animatedResultFg.copy(alpha = 0.85f),
                     )
                 }
             }

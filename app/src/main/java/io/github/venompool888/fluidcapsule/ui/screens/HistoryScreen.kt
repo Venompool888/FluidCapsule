@@ -2,6 +2,11 @@ package io.github.venompool888.fluidcapsule.ui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,8 +85,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -102,6 +111,11 @@ import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
+import io.github.venompool888.fluidcapsule.ui.theme.performConfirmHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
+import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
 import io.github.venompool888.fluidcapsule.ui.state.HistoryDecisionFilter
 import io.github.venompool888.fluidcapsule.ui.state.HistorySortMode
 import io.github.venompool888.fluidcapsule.ui.state.HistoryUiState
@@ -197,12 +211,17 @@ fun HistoryScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    val headerView = LocalView.current
+                    val manageInteraction = remember { MutableInteractionSource() }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         IconButton(
-                            onClick = onTogglePrivacyBlur,
+                            onClick = {
+                                headerView.performTickHaptic()
+                                onTogglePrivacyBlur()
+                            },
                             modifier = Modifier.semantics {
                                 contentDescription = if (historyState.privacyBlurEnabled) "关闭隐私模糊" else "开启隐私模糊"
                             },
@@ -215,8 +234,11 @@ fun HistoryScreen(
                         }
                         FilledTonalButton(
                             onClick = { showManageSheet = true },
+                            interactionSource = manageInteraction,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("history_manage_button"),
+                            modifier = Modifier
+                                .tactilePressScale(manageInteraction, pressedScale = 0.98f)
+                                .testTag("history_manage_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SettingsBackupRestore,
@@ -253,6 +275,7 @@ fun HistoryScreen(
         }
 
         item(key = "history_sort_and_filters") {
+            val filterView = LocalView.current
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     val modes = HistorySortMode.entries
@@ -269,7 +292,12 @@ fun HistoryScreen(
                         }
                         SegmentedButton(
                             selected = historyState.sortMode == mode,
-                            onClick = { onSortModeChange(mode) },
+                            onClick = {
+                                if (historyState.sortMode != mode) {
+                                    filterView.performTickHaptic()
+                                }
+                                onSortModeChange(mode)
+                            },
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
                             label = { Text(label, maxLines = 1) },
                         )
@@ -285,7 +313,10 @@ fun HistoryScreen(
                     HistoryDecisionFilter.entries.forEach { filter ->
                         FilterChip(
                             selected = historyState.decisionFilter == filter,
-                            onClick = { onDecisionFilterChange(filter) },
+                            onClick = {
+                                filterView.performTickHaptic()
+                                onDecisionFilterChange(filter)
+                            },
                             label = { Text(filter.label) },
                         )
                     }
@@ -293,8 +324,23 @@ fun HistoryScreen(
             }
         }
 
-        if (historyState.privacyBlurEnabled) {
-            item(key = "privacy_blur_banner") {
+        item(key = "privacy_blur_banner") {
+            val motionEnabled = rememberMotionEnabled()
+            AnimatedVisibility(
+                visible = historyState.privacyBlurEnabled,
+                enter = if (motionEnabled) {
+                    fadeIn(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate)) +
+                        expandVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate))
+                } else {
+                    fadeIn(snap())
+                },
+                exit = if (motionEnabled) {
+                    fadeOut(tween(FluidMotion.DURATION_QUICK)) +
+                        shrinkVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedAccelerate))
+                } else {
+                    fadeOut(snap())
+                },
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -497,8 +543,21 @@ private fun HistoryEntryCard(
     nested: Boolean,
     onClick: () -> Unit,
     onCopyOtp: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val view = LocalView.current
+    val motionEnabled = rememberMotionEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
+    val blurRadius by animateDpAsState(
+        targetValue = if (blurred) 8.dp else 0.dp,
+        animationSpec = if (motionEnabled) {
+            tween(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
+        } else {
+            snap()
+        },
+        label = "history_blur_radius",
+    )
     val (decisionLabel, decisionTone) = historyDecisionPresentation(entry.decision)
     val titleText = entry.title.takeIf(String::isNotBlank) ?: entry.sourceLabel.ifBlank { "新通知" }
     val bodyText = entry.primaryText.takeIf(String::isNotBlank)
@@ -506,10 +565,14 @@ private fun HistoryEntryCard(
         ?: "通知没有可显示的正文"
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .tactilePressScale(interactionSource, pressedScale = 0.985f),
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(if (nested) 16.dp else 20.dp),
         color = if (nested) scheme.surfaceContainerHigh else scheme.surfaceContainerLow,
+        border = if (nested) null else BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -549,7 +612,7 @@ private fun HistoryEntryCard(
                 }
 
                 Column(
-                    modifier = if (blurred) Modifier.blur(8.dp) else Modifier,
+                    modifier = if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
@@ -578,7 +641,10 @@ private fun HistoryEntryCard(
                     StatusBadge(text = decisionLabel, tone = decisionTone)
                     if (otpCode != null && !blurred) {
                         AssistChip(
-                            onClick = { onCopyOtp(otpCode) },
+                            onClick = {
+                                view.performConfirmHaptic()
+                                onCopyOtp(otpCode)
+                            },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
@@ -610,17 +676,38 @@ private fun AppGroupHistoryCard(
     onRequestDeletePackage: () -> Unit,
     onSelectEntry: (NotificationHistoryEntry) -> Unit,
     onCopyOtp: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val view = LocalView.current
+    val motionEnabled = rememberMotionEnabled()
+    val containerColor by animateColorAsState(
+        targetValue = if (expanded) scheme.primaryContainer.copy(alpha = 0.25f) else scheme.surfaceContainerLow,
+        animationSpec = if (motionEnabled) {
+            tween(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
+        } else {
+            snap()
+        },
+        label = "group_card_bg",
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (motionEnabled) FluidMotion.SpatialSpring else snap(),
+        label = "group_chevron_rotation",
+    )
     TonalSectionCard(
-        containerColor = if (expanded) scheme.primaryContainer.copy(alpha = 0.25f) else scheme.surfaceContainerLow,
+        modifier = modifier,
+        containerColor = containerColor,
         contentPadding = PaddingValues(14.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onToggleExpand)
+                .clickable {
+                    view.performTickHaptic()
+                    onToggleExpand()
+                }
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -659,16 +746,27 @@ private fun AppGroupHistoryCard(
                 )
             }
             Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = Icons.Rounded.ExpandMore,
                 contentDescription = if (expanded) "收起" else "展开",
                 tint = scheme.primary,
+                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
             )
         }
 
         AnimatedVisibility(
             visible = expanded,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+            enter = if (motionEnabled) {
+                fadeIn(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate)) +
+                    expandVertically(tween(FluidMotion.DURATION_EMPHASIZED, easing = FluidMotion.EmphasizedDecelerate))
+            } else {
+                fadeIn(snap())
+            },
+            exit = if (motionEnabled) {
+                fadeOut(tween(FluidMotion.DURATION_QUICK)) +
+                    shrinkVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedAccelerate))
+            } else {
+                fadeOut(snap())
+            },
         ) {
             Column(
                 modifier = Modifier.padding(top = 10.dp),

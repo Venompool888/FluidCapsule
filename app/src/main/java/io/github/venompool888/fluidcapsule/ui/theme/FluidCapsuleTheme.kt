@@ -170,21 +170,25 @@ private val FluidTypography = Typography(
         fontSize = 24.sp,
         lineHeight = 32.sp,
         fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp,
     ),
     titleLarge = TextStyle(
         fontSize = 20.sp,
         lineHeight = 28.sp,
         fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
         lineHeight = 22.sp,
         fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.1).sp,
     ),
     titleSmall = TextStyle(
         fontSize = 14.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
     ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
@@ -200,11 +204,13 @@ private val FluidTypography = Typography(
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
     ),
     labelSmall = TextStyle(
         fontSize = 11.sp,
         lineHeight = 15.sp,
         fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum",
     ),
 )
 

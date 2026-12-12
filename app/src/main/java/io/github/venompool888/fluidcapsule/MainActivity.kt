@@ -13,6 +13,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,6 +39,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -45,6 +55,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.venompool888.fluidcapsule.history.HistoryTransferAction
@@ -62,7 +75,10 @@ import io.github.venompool888.fluidcapsule.ui.state.MainViewModel
 import io.github.venompool888.fluidcapsule.ui.state.PromotionSettingsLaunchResult
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthChecker
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
+import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
 import io.github.venompool888.fluidcapsule.ui.theme.configureEdgeToEdgeForTheme
+import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
 import io.github.venompool888.fluidcapsule.ui.theme.isDarkThemeForContext
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -186,6 +202,11 @@ class MainActivity : ComponentActivity() {
         }
         pendingSnackbarMessage = showMessage
 
+        val view = LocalView.current
+        val motionEnabled = rememberMotionEnabled()
+        val density = LocalDensity.current
+        val exitDriftPx = remember(density) { with(density) { 16.dp.roundToPx() } }
+        val enterDriftPx = remember(density) { with(density) { 24.dp.roundToPx() } }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
@@ -199,135 +220,188 @@ class MainActivity : ComponentActivity() {
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    MainTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        val icon = when (tab) {
-                            MainTab.OVERVIEW -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                            MainTab.APPS_AND_RULES -> if (selected) Icons.Filled.Apps else Icons.Outlined.Apps
-                            MainTab.HISTORY -> if (selected) Icons.Filled.History else Icons.Outlined.History
-                            MainTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
+                Column {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        MainTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            val icon = when (tab) {
+                                MainTab.OVERVIEW -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                                MainTab.APPS_AND_RULES -> if (selected) Icons.Filled.Apps else Icons.Outlined.Apps
+                                MainTab.HISTORY -> if (selected) Icons.Filled.History else Icons.Outlined.History
+                                MainTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
+                            }
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    if (!selected) {
+                                        view.performTickHaptic()
+                                    }
+                                    viewModel.selectTab(tab)
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                    )
+                                },
+                                label = { Text(tab.label, maxLines = 1) },
+                                colors = navItemColors,
+                            )
                         }
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { viewModel.selectTab(tab) },
-                            icon = { Icon(imageVector = icon, contentDescription = null) },
-                            label = { Text(tab.label, maxLines = 1) },
-                            colors = navItemColors,
-                        )
                     }
                 }
             },
         ) { innerPadding ->
             val bottomPadding = innerPadding.calculateBottomPadding()
-            when (currentTab) {
-                MainTab.OVERVIEW -> OverviewScreen(
-                    healthState = healthState,
-                    settingsState = settingsState,
-                    appsState = appsState,
-                    historyState = historyState,
-                    ruleState = ruleState,
-                    syncSummary = syncSummary,
-                    bottomContentPadding = bottomPadding,
-                    onNavigateTab = viewModel::selectTab,
-                    onNavigateToSettingsPermissions = viewModel::navigateToSettingsPermissions,
-                    onOpenSyncSettings = {
-                        startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
-                    },
-                    onPublishTestOtp = { showMessage(viewModel.publishTestOtp()) },
-                )
-                MainTab.APPS_AND_RULES -> AppsAndRulesScreen(
-                    appsState = appsState,
-                    ruleState = ruleState,
-                    bottomContentPadding = bottomPadding,
-                    onSearchQueryChange = viewModel.appsCatalog::setSearchQuery,
-                    onFilterChange = viewModel.appsCatalog::setFilter,
-                    onToggleApp = viewModel.appsCatalog::setAppEnabled,
-                    onRefreshAndSort = viewModel.appsCatalog::refreshAndSortApps,
-                    onToggleRuleSubscription = viewModel::setRuleSubscriptionEnabled,
-                    onCheckRuleUpdates = { viewModel.checkRuleUpdates(force = true) },
-                    onInstallAvailableRule = {
-                        ruleState.availableManifest?.let(viewModel::installRuleUpdate)
-                    },
-                    onRestoreBuiltInRules = viewModel::restoreBuiltInRules,
-                )
-                MainTab.HISTORY -> HistoryScreen(
-                    historyState = historyState,
-                    transferState = transferState,
-                    bottomContentPadding = bottomPadding,
-                    onSearchQueryChange = viewModel::setHistorySearchQuery,
-                    onDecisionFilterChange = viewModel::setHistoryDecisionFilter,
-                    onSortModeChange = viewModel::setHistorySortMode,
-                    onTogglePrivacyBlur = viewModel::togglePrivacyBlur,
-                    onToggleAppGroup = viewModel::toggleAppGroupExpanded,
-                    onTogglePackageRecordHistory = { pkg, enabled ->
-                        showMessage(viewModel.setPackageRecordHistory(pkg, enabled))
-                    },
-                    onCopyOtp = { code ->
-                        showMessage(viewModel.copyTextToClipboard("验证码", code, sensitive = true))
-                    },
-                    onCopyBody = { body ->
-                        showMessage(viewModel.copyTextToClipboard("通知正文", body, sensitive = false))
-                    },
-                    onDeleteEntry = { id -> viewModel.deleteHistoryEntry(id, showMessage) },
-                    onDeletePackage = { pkg -> viewModel.deleteHistoryPackage(pkg, showMessage) },
-                    onClearAllHistory = { viewModel.clearAllHistory(showMessage) },
-                    onToggleRecording = { enabled ->
-                        showMessage(viewModel.setNotificationHistoryEnabled(enabled))
-                    },
-                    onChangeRetentionPolicy = { policy ->
-                        viewModel.setRetentionPolicy(policy, showMessage)
-                    },
-                    onExportHistory = { pickHistoryDocument(HistoryTransferAction.EXPORT, showMessage) },
-                    onImportHistory = { pickHistoryDocument(HistoryTransferAction.IMPORT, showMessage) },
-                    onBlockedActionMessage = showMessage,
-                )
-                MainTab.SETTINGS -> SettingsScreen(
-                    settingsState = settingsState,
-                    healthState = healthState,
-                    syncSummary = syncSummary,
-                    rawDiagnosticsText = rawDiagnostics,
-                    appVersionName = appVersionName,
-                    focusPermissionsRequestId = settingsPermissionsFocusRequest,
-                    bottomContentPadding = bottomPadding,
-                    onSelectThemeMode = viewModel::setThemeMode,
-                    onToggleDynamicColor = viewModel::setDynamicColorEnabled,
-                    onCapsuleDurationChange = { minutes ->
-                        viewModel.setCapsuleDurationMinutes(minutes)
-                        showMessage("胶囊将显示 $minutes 分钟")
-                    },
-                    onToggleShowOtpDirectly = { checked ->
-                        viewModel.setShowOtpDirectly(checked)
-                        showMessage(if (checked) "将直接显示验证码" else "将隐藏验证码，点击仍可复制")
-                    },
-                    onToggleOtpOverlay = { checked ->
-                        handleOtpOverlayToggle(checked, showMessage)
-                    },
-                    onToggleMaskClipboard = { checked ->
-                        viewModel.setMaskOtpClipboardPreview(checked)
-                        showMessage(if (checked) "复制提示将打码" else "复制提示将直接显示验证码")
-                    },
-                    onToggleShowWhitelistContent = { checked ->
-                        viewModel.setShowWhitelistContent(checked)
-                        showMessage(if (checked) "白名单通知将直接显示正文" else "锁屏将隐藏白名单通知正文")
-                    },
-                    onOpenSyncSettings = {
-                        startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
-                    },
-                    onToggleKeepAlive = { enabled ->
-                        handleKeepAliveToggle(enabled, showMessage)
-                    },
-                    onRequestPostNotificationsOrOpenSettings = ::requestNotificationPermissionOrOpenSettings,
-                    onOpenPromotionSettings = { openPromotionSettingsSafely(showMessage) },
-                    onRefreshDiagnostics = {
-                        viewModel.refreshHealth()
-                        viewModel.refreshSyncSummary()
-                        showMessage("诊断状态已刷新")
-                    },
-                    onOpenGitHubRepository = { openGitHubRepository(showMessage) },
-                )
+            AnimatedContent(
+                targetState = currentTab,
+                transitionSpec = {
+                    if (!motionEnabled) {
+                        (fadeIn(snap()) togetherWith fadeOut(snap())).using(SizeTransform(clip = false))
+                    } else {
+                        val forward = targetState.ordinal > initialState.ordinal
+                        val enterFade = tween<Float>(
+                            durationMillis = 155,
+                            delayMillis = 55,
+                            easing = FluidMotion.StandardDecelerate,
+                        )
+                        val enterSlide = tween<IntOffset>(
+                            durationMillis = 185,
+                            delayMillis = 55,
+                            easing = FluidMotion.EmphasizedDecelerate,
+                        )
+                        val exitFade = tween<Float>(
+                            durationMillis = 70,
+                            easing = FluidMotion.EmphasizedAccelerate,
+                        )
+                        val exitSlide = tween<IntOffset>(
+                            durationMillis = 80,
+                            easing = FluidMotion.EmphasizedAccelerate,
+                        )
+                        (
+                            fadeIn(enterFade) + slideInHorizontally(enterSlide) {
+                                if (forward) enterDriftPx else -enterDriftPx
+                            } togetherWith fadeOut(exitFade) + slideOutHorizontally(exitSlide) {
+                                if (forward) -exitDriftPx else exitDriftPx
+                            }
+                        ).using(SizeTransform(clip = false))
+                    }
+                },
+                label = "main_tab_transition",
+            ) { tab ->
+                when (tab) {
+                    MainTab.OVERVIEW -> OverviewScreen(
+                        healthState = healthState,
+                        settingsState = settingsState,
+                        appsState = appsState,
+                        historyState = historyState,
+                        ruleState = ruleState,
+                        syncSummary = syncSummary,
+                        bottomContentPadding = bottomPadding,
+                        onNavigateTab = viewModel::selectTab,
+                        onNavigateToSettingsPermissions = viewModel::navigateToSettingsPermissions,
+                        onOpenSyncSettings = {
+                            startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
+                        },
+                        onPublishTestOtp = { showMessage(viewModel.publishTestOtp()) },
+                    )
+                    MainTab.APPS_AND_RULES -> AppsAndRulesScreen(
+                        appsState = appsState,
+                        ruleState = ruleState,
+                        bottomContentPadding = bottomPadding,
+                        onSearchQueryChange = viewModel.appsCatalog::setSearchQuery,
+                        onFilterChange = viewModel.appsCatalog::setFilter,
+                        onToggleApp = viewModel.appsCatalog::setAppEnabled,
+                        onRefreshAndSort = viewModel.appsCatalog::refreshAndSortApps,
+                        onToggleRuleSubscription = viewModel::setRuleSubscriptionEnabled,
+                        onCheckRuleUpdates = { viewModel.checkRuleUpdates(force = true) },
+                        onInstallAvailableRule = {
+                            ruleState.availableManifest?.let(viewModel::installRuleUpdate)
+                        },
+                        onRestoreBuiltInRules = viewModel::restoreBuiltInRules,
+                    )
+                    MainTab.HISTORY -> HistoryScreen(
+                        historyState = historyState,
+                        transferState = transferState,
+                        bottomContentPadding = bottomPadding,
+                        onSearchQueryChange = viewModel::setHistorySearchQuery,
+                        onDecisionFilterChange = viewModel::setHistoryDecisionFilter,
+                        onSortModeChange = viewModel::setHistorySortMode,
+                        onTogglePrivacyBlur = viewModel::togglePrivacyBlur,
+                        onToggleAppGroup = viewModel::toggleAppGroupExpanded,
+                        onTogglePackageRecordHistory = { pkg, enabled ->
+                            showMessage(viewModel.setPackageRecordHistory(pkg, enabled))
+                        },
+                        onCopyOtp = { code ->
+                            showMessage(viewModel.copyTextToClipboard("验证码", code, sensitive = true))
+                        },
+                        onCopyBody = { body ->
+                            showMessage(viewModel.copyTextToClipboard("通知正文", body, sensitive = false))
+                        },
+                        onDeleteEntry = { id -> viewModel.deleteHistoryEntry(id, showMessage) },
+                        onDeletePackage = { pkg -> viewModel.deleteHistoryPackage(pkg, showMessage) },
+                        onClearAllHistory = { viewModel.clearAllHistory(showMessage) },
+                        onToggleRecording = { enabled ->
+                            showMessage(viewModel.setNotificationHistoryEnabled(enabled))
+                        },
+                        onChangeRetentionPolicy = { policy ->
+                            viewModel.setRetentionPolicy(policy, showMessage)
+                        },
+                        onExportHistory = { pickHistoryDocument(HistoryTransferAction.EXPORT, showMessage) },
+                        onImportHistory = { pickHistoryDocument(HistoryTransferAction.IMPORT, showMessage) },
+                        onBlockedActionMessage = showMessage,
+                    )
+                    MainTab.SETTINGS -> SettingsScreen(
+                        settingsState = settingsState,
+                        healthState = healthState,
+                        syncSummary = syncSummary,
+                        rawDiagnosticsText = rawDiagnostics,
+                        appVersionName = appVersionName,
+                        focusPermissionsRequestId = settingsPermissionsFocusRequest,
+                        bottomContentPadding = bottomPadding,
+                        onSelectThemeMode = viewModel::setThemeMode,
+                        onToggleDynamicColor = viewModel::setDynamicColorEnabled,
+                        onCapsuleDurationChange = { minutes ->
+                            viewModel.setCapsuleDurationMinutes(minutes)
+                            showMessage("胶囊将显示 $minutes 分钟")
+                        },
+                        onToggleShowOtpDirectly = { checked ->
+                            viewModel.setShowOtpDirectly(checked)
+                            showMessage(if (checked) "将直接显示验证码" else "将隐藏验证码，点击仍可复制")
+                        },
+                        onToggleOtpOverlay = { checked ->
+                            handleOtpOverlayToggle(checked, showMessage)
+                        },
+                        onToggleMaskClipboard = { checked ->
+                            viewModel.setMaskOtpClipboardPreview(checked)
+                            showMessage(if (checked) "复制提示将打码" else "复制提示将直接显示验证码")
+                        },
+                        onToggleShowWhitelistContent = { checked ->
+                            viewModel.setShowWhitelistContent(checked)
+                            showMessage(if (checked) "白名单通知将直接显示正文" else "锁屏将隐藏白名单通知正文")
+                        },
+                        onOpenSyncSettings = {
+                            startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
+                        },
+                        onToggleKeepAlive = { enabled ->
+                            handleKeepAliveToggle(enabled, showMessage)
+                        },
+                        onRequestPostNotificationsOrOpenSettings = ::requestNotificationPermissionOrOpenSettings,
+                        onOpenPromotionSettings = { openPromotionSettingsSafely(showMessage) },
+                        onRefreshDiagnostics = {
+                            viewModel.refreshHealth()
+                            viewModel.refreshSyncSummary()
+                            showMessage("诊断状态已刷新")
+                        },
+                        onOpenGitHubRepository = { openGitHubRepository(showMessage) },
+                    )
+                }
             }
         }
 

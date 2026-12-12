@@ -1,9 +1,20 @@
 package io.github.venompool888.fluidcapsule.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +40,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
@@ -56,9 +66,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -78,7 +91,11 @@ import io.github.venompool888.fluidcapsule.ui.state.SyncSummaryState
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthChecker
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthState
 import io.github.venompool888.fluidcapsule.ui.theme.FluidBrandPalette
+import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
+import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
+import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -106,12 +123,17 @@ fun SettingsScreen(
     onOpenGitHubRepository: () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val motionEnabled = rememberMotionEnabled()
     val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     var sliderValue by remember(settingsState.capsuleDurationMinutes) {
         mutableFloatStateOf(settingsState.capsuleDurationMinutes.toFloat())
+    }
+    var lastTickMinute by remember(settingsState.capsuleDurationMinutes) {
+        mutableIntStateOf(settingsState.capsuleDurationMinutes)
     }
     var showRawDiagnostics by remember { mutableStateOf(false) }
     var healthHubOffsetY by remember { mutableIntStateOf(0) }
@@ -140,8 +162,22 @@ fun SettingsScreen(
         SectionLabel(
             title = "外观与主题配色",
             subtitle = "默认使用流体胶囊三彩品牌配色，不会修改手机系统主题",
-            trailing = if (!settingsState.dynamicColorEnabled) {
-                {
+            trailing = {
+                AnimatedVisibility(
+                    visible = !settingsState.dynamicColorEnabled,
+                    enter = if (motionEnabled) {
+                        fadeIn(tween(FluidMotion.DURATION_STANDARD)) +
+                            expandHorizontally(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate))
+                    } else {
+                        fadeIn(snap())
+                    },
+                    exit = if (motionEnabled) {
+                        fadeOut(tween(FluidMotion.DURATION_QUICK)) +
+                            shrinkHorizontally(tween(FluidMotion.DURATION_QUICK))
+                    } else {
+                        fadeOut(snap())
+                    },
+                ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -161,8 +197,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-            } else {
-                null
             },
         )
         TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
@@ -185,7 +219,12 @@ fun SettingsScreen(
                 themeChoices.forEachIndexed { index, (mode, label) ->
                     SegmentedButton(
                         selected = settingsState.themeMode == mode,
-                        onClick = { onSelectThemeMode(mode) },
+                        onClick = {
+                            if (settingsState.themeMode != mode) {
+                                view.performTickHaptic()
+                            }
+                            onSelectThemeMode(mode)
+                        },
                         shape = SegmentedButtonDefaults.itemShape(
                             index = index,
                             count = themeChoices.size,
@@ -244,8 +283,10 @@ fun SettingsScreen(
                 FilledTonalIconButton(
                     enabled = sliderValue.roundToInt() > CapsuleDisplayDuration.minMinutes,
                     onClick = {
+                        view.performTickHaptic()
                         val next = (sliderValue.roundToInt() - 1)
                             .coerceIn(CapsuleDisplayDuration.minMinutes, CapsuleDisplayDuration.maxMinutes)
+                        lastTickMinute = next
                         sliderValue = next.toFloat()
                         onCapsuleDurationChange(next)
                     },
@@ -254,10 +295,18 @@ fun SettingsScreen(
                 }
                 Slider(
                     value = sliderValue,
-                    onValueChange = { sliderValue = it },
+                    onValueChange = { value ->
+                        sliderValue = value
+                        val rounded = value.roundToInt()
+                        if (rounded != lastTickMinute) {
+                            lastTickMinute = rounded
+                            view.performTickHaptic()
+                        }
+                    },
                     onValueChangeFinished = {
                         val rounded = sliderValue.roundToInt()
                             .coerceIn(CapsuleDisplayDuration.minMinutes, CapsuleDisplayDuration.maxMinutes)
+                        lastTickMinute = rounded
                         sliderValue = rounded.toFloat()
                         onCapsuleDurationChange(rounded)
                     },
@@ -267,8 +316,10 @@ fun SettingsScreen(
                 FilledTonalIconButton(
                     enabled = sliderValue.roundToInt() < CapsuleDisplayDuration.maxMinutes,
                     onClick = {
+                        view.performTickHaptic()
                         val next = (sliderValue.roundToInt() + 1)
                             .coerceIn(CapsuleDisplayDuration.minMinutes, CapsuleDisplayDuration.maxMinutes)
+                        lastTickMinute = next
                         sliderValue = next.toFloat()
                         onCapsuleDurationChange(next)
                     },
@@ -285,6 +336,8 @@ fun SettingsScreen(
                     FilterChip(
                         selected = sliderValue.roundToInt() == preset,
                         onClick = {
+                            view.performTickHaptic()
+                            lastTickMinute = preset
                             sliderValue = preset.toFloat()
                             onCapsuleDurationChange(preset)
                         },
@@ -337,9 +390,28 @@ fun SettingsScreen(
         SectionLabel(
             title = "短信云同步",
         )
+        val syncInteraction = remember { MutableInteractionSource() }
+        val syncColorSpec = if (motionEnabled) {
+            tween<Color>(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
+        } else {
+            snap()
+        }
+        val syncIconBg by animateColorAsState(
+            targetValue = if (syncSummary.isLive) scheme.primary else scheme.surfaceContainerHighest,
+            animationSpec = syncColorSpec,
+            label = "sync_icon_bg",
+        )
+        val syncIconFg by animateColorAsState(
+            targetValue = if (syncSummary.isLive) scheme.onPrimary else scheme.onSurfaceVariant,
+            animationSpec = syncColorSpec,
+            label = "sync_icon_fg",
+        )
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .tactilePressScale(syncInteraction, pressedScale = 0.985f),
             onClick = onOpenSyncSettings,
+            interactionSource = syncInteraction,
             shape = RoundedCornerShape(22.dp),
             color = scheme.surfaceContainerLow,
             border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.40f)),
@@ -352,8 +424,8 @@ fun SettingsScreen(
                 Surface(
                     modifier = Modifier.size(40.dp),
                     shape = RoundedCornerShape(12.dp),
-                    color = if (syncSummary.isLive) scheme.primary else scheme.surfaceContainerHighest,
-                    contentColor = if (syncSummary.isLive) scheme.onPrimary else scheme.onSurfaceVariant,
+                    color = syncIconBg,
+                    contentColor = syncIconFg,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -533,11 +605,19 @@ fun SettingsScreen(
             containerColor = scheme.surfaceContainer,
             contentPadding = PaddingValues(14.dp),
         ) {
+            val rawChevronRotation by animateFloatAsState(
+                targetValue = if (showRawDiagnostics) 180f else 0f,
+                animationSpec = if (motionEnabled) FluidMotion.SpatialSpring else snap(),
+                label = "raw_diag_chevron_rotation",
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { showRawDiagnostics = !showRawDiagnostics }
+                    .clickable {
+                        view.performTickHaptic()
+                        showRawDiagnostics = !showRawDiagnostics
+                    }
                     .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -547,11 +627,26 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Icon(
-                    imageVector = if (showRawDiagnostics) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = if (showRawDiagnostics) "收起原始诊断字段" else "展开原始诊断字段",
+                    modifier = Modifier.graphicsLayer { rotationZ = rawChevronRotation },
                 )
             }
-            AnimatedVisibility(visible = showRawDiagnostics) {
+            AnimatedVisibility(
+                visible = showRawDiagnostics,
+                enter = if (motionEnabled) {
+                    fadeIn(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedDecelerate)) +
+                        expandVertically(tween(FluidMotion.DURATION_EMPHASIZED, easing = FluidMotion.EmphasizedDecelerate))
+                } else {
+                    fadeIn(snap())
+                },
+                exit = if (motionEnabled) {
+                    fadeOut(tween(FluidMotion.DURATION_QUICK)) +
+                        shrinkVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedAccelerate))
+                } else {
+                    fadeOut(snap())
+                },
+            ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -570,9 +665,13 @@ fun SettingsScreen(
         }
 
         // GitHub project repository entry
+        val githubInteraction = remember { MutableInteractionSource() }
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .tactilePressScale(githubInteraction, pressedScale = 0.985f),
             onClick = onOpenGitHubRepository,
+            interactionSource = githubInteraction,
             shape = RoundedCornerShape(22.dp),
             color = scheme.surfaceContainerLow,
             border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.40f)),
@@ -633,12 +732,27 @@ private fun HealthCheckRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = FluidTheme.semanticColors
-    val dotColor = when {
-        ready -> semantic.success
-        pending -> semantic.warning
-        optional -> scheme.onSurfaceVariant
-        else -> scheme.error
+    val motionEnabled = rememberMotionEnabled()
+    val colorSpec = if (motionEnabled) {
+        tween<Color>(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
+    } else {
+        snap()
     }
+    val dotColor by animateColorAsState(
+        targetValue = when {
+            ready -> semantic.success
+            pending -> semantic.warning
+            optional -> scheme.onSurfaceVariant
+            else -> scheme.error
+        },
+        animationSpec = colorSpec,
+        label = "health_dot_color",
+    )
+    val actionColor by animateColorAsState(
+        targetValue = if (ready) scheme.onSurfaceVariant else scheme.primary,
+        animationSpec = colorSpec,
+        label = "health_action_color",
+    )
 
     Row(
         modifier = Modifier
@@ -675,7 +789,7 @@ private fun HealthCheckRow(
             text = actionLabel,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (ready) scheme.onSurfaceVariant else scheme.primary,
+            color = actionColor,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
     }

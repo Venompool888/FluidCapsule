@@ -1,18 +1,22 @@
 package io.github.venompool888.fluidcapsule.action
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
-import android.content.Intent
 import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
@@ -20,10 +24,12 @@ import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -34,13 +40,18 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
+import io.github.venompool888.fluidcapsule.ui.theme.isMotionEnabled
 import io.github.venompool888.fluidcapsule.ui.withFluidThemeMode
 
 class ReplyActivity : Activity() {
     private lateinit var replyInput: EditText
     private lateinit var sendButton: Button
+    private lateinit var sheetView: LinearLayout
     private lateinit var inputBackground: GradientDrawable
     private lateinit var palette: Palette
+    private var sendButtonShape: GradientDrawable? = null
+    private var lastSendEnabled: Boolean? = null
+    private var isDismissing: Boolean = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase.withFluidThemeMode())
@@ -52,6 +63,22 @@ class ReplyActivity : Activity() {
         palette = if (isDarkMode()) Palette.dark(accent) else Palette.light(accent)
         configureWindow()
         setContentView(buildContent())
+        if (isMotionEnabled(this)) {
+            sheetView.alpha = 0f
+            sheetView.scaleX = 0.98f
+            sheetView.scaleY = 0.98f
+            sheetView.post {
+                sheetView.pivotX = sheetView.width / 2f
+                sheetView.pivotY = sheetView.height / 2f
+                sheetView.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(160L)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
+                    .start()
+            }
+        }
         replyInput.requestFocus()
         replyInput.postDelayed({
             getSystemService(InputMethodManager::class.java)
@@ -82,15 +109,18 @@ class ReplyActivity : Activity() {
 
         val frame = FrameLayout(this).apply {
             isClickable = true
-            setOnClickListener { finish() }
+            setOnClickListener { dismissAnimated() }
         }
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(20), dp(22), dp(20))
-            background = rounded(palette.surface, 28f)
+            background = rounded(palette.surface, 28f).apply {
+                setStroke(dp(1), Color.argb(if (isDarkMode()) 36 else 22, 255, 255, 255))
+            }
             elevation = dp(18).toFloat()
             isClickable = true
         }
+        sheetView = sheet
         frame.addView(
             sheet,
             FrameLayout.LayoutParams(
@@ -136,9 +166,9 @@ class ReplyActivity : Activity() {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             setColorFilter(palette.secondaryText)
             contentDescription = "关闭回复"
-            background = rounded(palette.controlFill, 100f)
+            background = rippleRounded(palette.controlFill, 100f)
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            setOnClickListener { finish() }
+            setOnClickListener { dismissAnimated() }
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         sheet.addView(header, matchWidthWrapHeight())
 
@@ -180,13 +210,14 @@ class ReplyActivity : Activity() {
                     textSize = 15f
                     isAllCaps = false
                     setTextColor(palette.accent)
-                    background = rounded(palette.accentSoft, 100f)
+                    background = rippleRounded(palette.accentSoft, 100f)
                     minHeight = 0
                     minimumHeight = 0
                     minWidth = 0
                     minimumWidth = 0
                     setPadding(dp(18), dp(10), dp(18), dp(10))
-                    setOnClickListener {
+                    setOnClickListener { view ->
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         sendReply(reply)
                     }
                 }, LinearLayout.LayoutParams(
@@ -238,15 +269,18 @@ class ReplyActivity : Activity() {
             textSize = 16f
             isAllCaps = false
             setTextColor(palette.secondaryText)
-            background = ColorDrawable(Color.TRANSPARENT)
-            setOnClickListener { finish() }
+            background = rippleRounded(Color.TRANSPARENT, 100f)
+            setOnClickListener { dismissAnimated() }
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(10) })
         sendButton = Button(this).apply {
             text = "发送"
             textSize = 16f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
-            setOnClickListener { sendReply() }
+            setOnClickListener { view ->
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                sendReply()
+            }
         }
         controls.addView(sendButton, LinearLayout.LayoutParams(0, dp(52), 1.65f))
         sheet.addView(controls, matchWidthWrapHeight().apply { topMargin = dp(14) })
@@ -255,13 +289,62 @@ class ReplyActivity : Activity() {
         return frame
     }
 
+    private fun dismissAnimated() {
+        if (isDismissing) return
+        isDismissing = true
+        if (!isMotionEnabled(this)) {
+            finish()
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            return
+        }
+        sheetView.animate().cancel()
+        sheetView.pivotX = sheetView.width / 2f
+        sheetView.pivotY = sheetView.height / 2f
+        sheetView.animate()
+            .alpha(0f)
+            .scaleX(0.98f)
+            .scaleY(0.98f)
+            .setDuration(110L)
+            .setInterpolator(PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
+            .withEndAction {
+                finish()
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            }
+            .start()
+    }
+
     private fun updateSendButton(enabled: Boolean) {
         sendButton.isEnabled = enabled
         sendButton.setTextColor(if (enabled) Color.WHITE else palette.disabledText)
-        sendButton.background = rounded(
-            if (enabled) palette.accent else palette.disabledFill,
-            100f,
-        )
+        val targetColor = if (enabled) palette.accent else palette.disabledFill
+        val shape = sendButtonShape ?: rounded(targetColor, 100f).also { created ->
+            sendButtonShape = created
+            sendButton.background = RippleDrawable(
+                ColorStateList.valueOf(Color.argb(46, 255, 255, 255)),
+                created,
+                rounded(Color.WHITE, 100f),
+            )
+        }
+        val wasEnabled = lastSendEnabled
+        lastSendEnabled = enabled
+        if (wasEnabled != null && wasEnabled != enabled && isMotionEnabled(this)) {
+            val fromColor = if (wasEnabled) palette.accent else palette.disabledFill
+            ValueAnimator.ofArgb(fromColor, targetColor).apply {
+                duration = 160L
+                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                addUpdateListener { anim -> shape.setColor(anim.animatedValue as Int) }
+                start()
+            }
+        } else {
+            shape.setColor(targetColor)
+        }
+    }
+
+    private fun rippleRounded(fillColor: Int, radius: Float): Drawable {
+        val rippleTint = if (isDarkMode()) Color.argb(40, 255, 255, 255) else Color.argb(26, 20, 28, 50)
+        val content = rounded(fillColor, radius)
+        val mask = rounded(Color.WHITE, radius)
+        return RippleDrawable(ColorStateList.valueOf(rippleTint), content, mask)
     }
 
     private fun inputShape(focused: Boolean) = rounded(palette.inputFill, 18f).apply {

@@ -2,10 +2,23 @@ package io.github.venompool888.fluidcapsule.ui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,7 +72,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -76,6 +92,10 @@ import io.github.venompool888.fluidcapsule.ui.state.AppEntryUi
 import io.github.venompool888.fluidcapsule.ui.state.AppFilter
 import io.github.venompool888.fluidcapsule.ui.state.AppsUiState
 import io.github.venompool888.fluidcapsule.ui.state.RuleSubscriptionUiState
+import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
+import io.github.venompool888.fluidcapsule.ui.theme.performTickHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
+import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
 
 @Composable
 fun AppsAndRulesScreen(
@@ -188,13 +208,11 @@ fun AppsAndRulesContent(
                             )
                         }
                     }
-                    IconButton(onClick = onRefreshAndSort) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "刷新并重排应用列表",
-                            tint = scheme.onSurfaceVariant,
-                        )
-                    }
+                    RefreshingIconButton(
+                        refreshing = appsState.isRefreshing,
+                        tint = scheme.onSurfaceVariant,
+                        onClick = onRefreshAndSort,
+                    )
                 }
             } else {
                 Row(
@@ -218,20 +236,22 @@ fun AppsAndRulesContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        IconButton(onClick = onRefreshAndSort) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "刷新并重排应用列表",
-                                tint = scheme.onSurfaceVariant,
-                            )
-                        }
+                        RefreshingIconButton(
+                            refreshing = appsState.isRefreshing,
+                            tint = scheme.onSurfaceVariant,
+                            onClick = onRefreshAndSort,
+                        )
                         if (ruleState != null && onOpenRuleSheet != null) {
+                            val pillInteraction = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = onOpenRuleSheet,
+                                interactionSource = pillInteraction,
                                 shape = CircleShape,
                                 color = scheme.tertiaryContainer,
                                 contentColor = scheme.onTertiaryContainer,
-                                modifier = Modifier.testTag("rule_subscription_pill"),
+                                modifier = Modifier
+                                    .tactilePressScale(pillInteraction, pressedScale = 0.98f)
+                                    .testTag("rule_subscription_pill"),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -315,10 +335,14 @@ fun AppsAndRulesContent(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val chipView = LocalView.current
                     AppFilter.entries.forEach { filter ->
                         FilterChip(
                             selected = appsState.filter == filter,
-                            onClick = { onFilterChange(filter) },
+                            onClick = {
+                                chipView.performTickHaptic()
+                                onFilterChange(filter)
+                            },
                             label = { Text(filter.label) },
                         )
                     }
@@ -507,13 +531,54 @@ private fun SmsRulesCompactCard(
 }
 
 @Composable
+private fun RefreshingIconButton(
+    refreshing: Boolean,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    val motionEnabled = rememberMotionEnabled()
+    val view = LocalView.current
+    val rotation = if (refreshing && motionEnabled) {
+        val transition = rememberInfiniteTransition(label = "apps_refresh_spin")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "apps_refresh_angle",
+        )
+        angle
+    } else {
+        0f
+    }
+    IconButton(
+        onClick = {
+            view.performTickHaptic()
+            onClick()
+        },
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Refresh,
+            contentDescription = "刷新并重排应用列表",
+            tint = tint,
+            modifier = Modifier.graphicsLayer { rotationZ = rotation },
+        )
+    }
+}
+
+@Composable
 private fun AppWhitelistItemCard(
     entry: AppEntryUi,
     showPackageName: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
     onOpenRule: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val view = LocalView.current
+    val motionEnabled = rememberMotionEnabled()
     val activeOrCustomized = entry.isEnabled || entry.hasCustomRule
     val subtitle = when {
         showPackageName -> entry.packageName
@@ -527,102 +592,142 @@ private fun AppWhitelistItemCard(
         scheme.onSurfaceVariant
     }
 
-    val rowContent: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+    val colorSpec = if (motionEnabled) {
+        tween<Color>(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
+    } else {
+        snap()
+    }
+    val containerColor by animateColorAsState(
+        targetValue = if (activeOrCustomized) scheme.surfaceContainerLow else scheme.background,
+        animationSpec = colorSpec,
+        label = "app_card_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (activeOrCustomized) {
+            scheme.outlineVariant.copy(alpha = 0.35f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = colorSpec,
+        label = "app_card_border",
+    )
+    val toggleWithHaptic: (Boolean) -> Unit = { newValue ->
+        view.performTickHaptic()
+        onToggleEnabled(newValue)
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        if (activeOrCustomized) {
-                            onOpenRule()
-                        } else {
-                            onToggleEnabled(true)
-                        }
-                    }
-                    .padding(vertical = 2.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AppIconBadge(
-                    packageName = entry.packageName,
-                    label = entry.label,
-                    size = 40.dp,
-                    cornerRadius = 12.dp,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = entry.label,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            if (activeOrCustomized) {
+                                onOpenRule()
+                            } else {
+                                toggleWithHaptic(true)
+                            }
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AppIconBadge(
+                        packageName = entry.packageName,
+                        label = entry.label,
+                        size = 40.dp,
+                        cornerRadius = 12.dp,
                     )
-                    if (subtitle.isNotEmpty()) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = subtitleColor,
+                            text = entry.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (subtitle.isNotEmpty()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-            }
 
-            if (activeOrCustomized) {
-                IconButton(
-                    onClick = onOpenRule,
-                    modifier = Modifier.size(36.dp),
+                AnimatedVisibility(
+                    visible = activeOrCustomized,
+                    enter = if (motionEnabled) fadeIn(tween(FluidMotion.DURATION_QUICK)) else fadeIn(snap()),
+                    exit = if (motionEnabled) fadeOut(tween(100)) else fadeOut(snap()),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "配置 ${entry.label} 规则",
-                        tint = if (entry.hasCustomRule) scheme.primary else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        IconButton(
+                            onClick = onOpenRule,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "配置 ${entry.label} 规则",
+                                tint = if (entry.hasCustomRule) scheme.primary else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(20.dp)
+                                .background(scheme.outlineVariant.copy(alpha = 0.5f)),
+                        )
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(20.dp)
-                        .background(scheme.outlineVariant.copy(alpha = 0.5f)),
+
+                Switch(
+                    checked = entry.isEnabled,
+                    onCheckedChange = toggleWithHaptic,
+                    modifier = Modifier.semantics {
+                        contentDescription = if (entry.isEnabled) "移出白名单" else "加入白名单"
+                    },
                 )
             }
 
-            Switch(
-                checked = entry.isEnabled,
-                onCheckedChange = onToggleEnabled,
-                modifier = Modifier.semantics {
-                    contentDescription = if (entry.isEnabled) "移出白名单" else "加入白名单"
+            AnimatedVisibility(
+                visible = !activeOrCustomized,
+                enter = if (motionEnabled) {
+                    fadeIn(tween(FluidMotion.DURATION_QUICK)) + expandVertically()
+                } else {
+                    fadeIn(snap())
                 },
-            )
-        }
-    }
-
-    if (activeOrCustomized) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = scheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
-        ) {
-            rowContent()
-        }
-    } else {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            rowContent()
-            HorizontalDivider(
-                modifier = Modifier.padding(start = 64.dp, end = 12.dp),
-                color = scheme.outlineVariant.copy(alpha = 0.28f),
-            )
+                exit = if (motionEnabled) {
+                    fadeOut(tween(100)) + shrinkVertically()
+                } else {
+                    fadeOut(snap())
+                },
+            ) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 64.dp, end = 12.dp),
+                    color = scheme.outlineVariant.copy(alpha = 0.28f),
+                )
+            }
         }
     }
 }

@@ -1,8 +1,17 @@
 package io.github.venompool888.fluidcapsule.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,20 +38,25 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +72,10 @@ import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
 import io.github.venompool888.fluidcapsule.ui.state.AppsUiState
 import io.github.venompool888.fluidcapsule.ui.state.HistoryUiState
 import io.github.venompool888.fluidcapsule.ui.state.MainTab
+import io.github.venompool888.fluidcapsule.ui.theme.FluidMotion
+import io.github.venompool888.fluidcapsule.ui.theme.performConfirmHaptic
+import io.github.venompool888.fluidcapsule.ui.theme.rememberMotionEnabled
+import io.github.venompool888.fluidcapsule.ui.theme.tactilePressScale
 import io.github.venompool888.fluidcapsule.ui.state.RuleSubscriptionUiState
 import io.github.venompool888.fluidcapsule.ui.state.SettingsUiState
 import io.github.venompool888.fluidcapsule.ui.state.SyncSummaryState
@@ -178,18 +196,39 @@ fun OverviewScreen(
         }
 
         // Compact single-row status/permission banner when any local core check is incomplete
-        if (!coreReady) {
+        val motionEnabled = rememberMotionEnabled()
+        val view = LocalView.current
+        AnimatedVisibility(
+            visible = !coreReady,
+            enter = if (motionEnabled) {
+                fadeIn(tween(FluidMotion.DURATION_EMPHASIZED, easing = FluidMotion.EmphasizedDecelerate)) +
+                    expandVertically(tween(FluidMotion.DURATION_EMPHASIZED, easing = FluidMotion.EmphasizedDecelerate))
+            } else {
+                fadeIn(snap())
+            },
+            exit = if (motionEnabled) {
+                fadeOut(tween(FluidMotion.DURATION_QUICK)) +
+                    shrinkVertically(tween(FluidMotion.DURATION_STANDARD, easing = FluidMotion.EmphasizedAccelerate))
+            } else {
+                fadeOut(snap())
+            },
+        ) {
             val missingCount = SystemHealthState.CORE_CHECK_COUNT - healthState.coreReadyCount
             val bannerBg = if (cloudHealthy) scheme.surfaceContainerLow else semantic.warningContainer
             val bannerFg = if (cloudHealthy) scheme.onSurface else semantic.onWarningContainer
             val iconTint = if (cloudHealthy) semantic.success else semantic.warning
+            val bannerInteraction = remember { MutableInteractionSource() }
 
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tactilePressScale(bannerInteraction, pressedScale = 0.985f),
                 onClick = onNavigateToSettingsPermissions,
+                interactionSource = bannerInteraction,
                 shape = RoundedCornerShape(18.dp),
                 color = bannerBg,
                 contentColor = bannerFg,
+                border = BorderStroke(1.dp, bannerFg.copy(alpha = 0.16f)),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -363,8 +402,14 @@ fun OverviewScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val testBtnInteraction = remember { MutableInteractionSource() }
                 Button(
-                    onClick = onPublishTestOtp,
+                    onClick = {
+                        view.performConfirmHaptic()
+                        onPublishTestOtp()
+                    },
+                    modifier = Modifier.tactilePressScale(testBtnInteraction, pressedScale = 0.98f),
+                    interactionSource = testBtnInteraction,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Text("发送测试")
@@ -398,6 +443,7 @@ private fun QuickOverviewTile(
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = FluidTheme.semanticColors
+    val motionEnabled = rememberMotionEnabled()
     val (iconContainer, iconTint) = when (tone) {
         StatusTone.PRIMARY -> scheme.primaryContainer to scheme.primary
         StatusTone.SECONDARY -> scheme.secondaryContainer to scheme.secondary
@@ -407,10 +453,27 @@ private fun QuickOverviewTile(
         StatusTone.ERROR -> scheme.errorContainer to scheme.error
         StatusTone.NEUTRAL -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
     }
+    val colorSpec = if (motionEnabled) {
+        tween<Color>(durationMillis = FluidMotion.DURATION_STANDARD, easing = FluidMotion.StandardDecelerate)
+    } else {
+        snap()
+    }
+    val animatedIconContainer by animateColorAsState(
+        targetValue = iconContainer,
+        animationSpec = colorSpec,
+        label = "tile_icon_bg",
+    )
+    val animatedIconTint by animateColorAsState(
+        targetValue = iconTint,
+        animationSpec = colorSpec,
+        label = "tile_icon_tint",
+    )
+    val interactionSource = remember { MutableInteractionSource() }
 
     Surface(
-        modifier = modifier,
+        modifier = modifier.tactilePressScale(interactionSource, pressedScale = 0.985f),
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(20.dp),
         color = scheme.surfaceContainerLow,
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.42f)),
@@ -427,8 +490,8 @@ private fun QuickOverviewTile(
                 Surface(
                     modifier = Modifier.size(34.dp),
                     shape = RoundedCornerShape(10.dp),
-                    color = iconContainer,
-                    contentColor = iconTint,
+                    color = animatedIconContainer,
+                    contentColor = animatedIconTint,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -459,6 +522,7 @@ private fun QuickOverviewTile(
 @Composable
 fun RecentActivityCard(diagnostics: DiagnosticsSnapshot) {
     val context = LocalContext.current
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
     val lastPkgLabel = androidx.compose.runtime.remember(diagnostics.lastNotificationPackage) {
         val pkg = diagnostics.lastNotificationPackage ?: return@remember "尚无通知记录"
         runCatching {
@@ -467,22 +531,25 @@ fun RecentActivityCard(diagnostics: DiagnosticsSnapshot) {
         }.getOrDefault(pkg)
     }
     TonalSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ActivityRow(
                 label = "监听服务",
                 value = if (diagnostics.listenerConnected) "已连接" else "未连接",
                 timeText = RelativeTimeFormatter.format(diagnostics.listenerChangedAt),
             )
+            HorizontalDivider(color = dividerColor)
             ActivityRow(
                 label = "最近通知来源",
                 value = lastPkgLabel,
                 timeText = RelativeTimeFormatter.format(diagnostics.lastNotificationAt),
             )
+            HorizontalDivider(color = dividerColor)
             ActivityRow(
                 label = "最近规则解析",
                 value = humanParseOutcome(diagnostics.lastParseOutcome),
                 timeText = RelativeTimeFormatter.format(diagnostics.lastParseAt),
             )
+            HorizontalDivider(color = dividerColor)
             ActivityRow(
                 label = "最近胶囊发布",
                 value = humanPublisherLabel(diagnostics.lastPublisher, diagnostics.lastPublishDetail),
