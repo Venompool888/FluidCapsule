@@ -2,6 +2,8 @@ package io.github.venompool888.fluidcapsule.sync
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import org.json.JSONObject
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -12,6 +14,7 @@ import java.security.PrivateKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.spec.GCMParameterSpec
@@ -22,8 +25,19 @@ object SyncCrypto {
 
     fun publicKeyBase64(): String = Base64.getEncoder().encodeToString(keyPair().public.encoded)
 
-    fun decrypt(eventId: String, deviceId: String, registeredSourceKey: String, envelope: JSONObject): JSONObject =
-        SyncEnvelope.decrypt(keyPair().private, EnvelopeContext(eventId, deviceId, registeredSourceKey), envelope)
+    fun decrypt(
+        eventId: String,
+        deviceId: String,
+        registeredSourceKey: String,
+        envelope: JSONObject,
+        locale: Locale = Locale.ENGLISH,
+    ): JSONObject =
+        SyncEnvelope.decrypt(
+            keyPair().private,
+            EnvelopeContext(eventId, deviceId, registeredSourceKey),
+            envelope,
+            locale,
+        )
 
     @Synchronized
     private fun keyPair(): KeyPair {
@@ -42,19 +56,41 @@ data class EnvelopeContext(val eventId: String, val deviceId: String, val regist
 
 /** Protocol math is independent of AndroidKeyStore so it can be checked on the JVM. */
 object SyncEnvelope {
-    fun decrypt(privateKey: PrivateKey, context: EnvelopeContext, envelope: JSONObject): JSONObject {
+    fun decrypt(
+        privateKey: PrivateKey,
+        context: EnvelopeContext,
+        envelope: JSONObject,
+        locale: Locale = Locale.ENGLISH,
+    ): JSONObject {
+        val bucket = locale.appLocaleBucket()
         require(envelope.optInt("version") == 1 && envelope.optString("algorithm") == "ECDH-P256+A256GCM") {
-            "不支持的加密信封"
+            when (bucket) {
+                AppLocaleBucket.ZH -> "不支持的加密信封"
+                AppLocaleBucket.RU -> "Неподдерживаемый формат шифрования"
+                AppLocaleBucket.EN -> "Unsupported encryption envelope"
+            }
         }
         val senderKey = envelope.getString("senderPublicKey")
         if (!MessageDigest.isEqual(senderKey.toByteArray(Charsets.UTF_8), context.registeredSourceKey.toByteArray(Charsets.UTF_8))) {
-            throw SecurityException("发送设备公钥与服务器记录不一致")
+            throw SecurityException(
+                when (bucket) {
+                    AppLocaleBucket.ZH -> "发送设备公钥与服务器记录不一致"
+                    AppLocaleBucket.RU -> "Открытый ключ отправителя не совпадает с записью сервера"
+                    AppLocaleBucket.EN -> "Sender public key does not match server record"
+                },
+            )
         }
         val wrapped = envelope.getJSONObject("wrappedKeys").getJSONObject(context.deviceId)
         val wrappingKey = wrappingKey(privateKey, senderKey, context)
         val contentKey = decryptBytes(wrappingKey, wrapped.getString("iv"),
             "${context.eventId}\n${context.deviceId}", wrapped.getString("ciphertext"))
-        require(contentKey.size == 32) { "内容密钥长度无效" }
+        require(contentKey.size == 32) {
+            when (bucket) {
+                AppLocaleBucket.ZH -> "内容密钥长度无效"
+                AppLocaleBucket.RU -> "Недопустимая длина ключа содержимого"
+                AppLocaleBucket.EN -> "Invalid content key length"
+            }
+        }
         val plaintext = decryptBytes(SecretKeySpec(contentKey, "AES"), envelope.getString("payloadIv"),
             context.eventId, envelope.getString("ciphertext"))
         return JSONObject(String(plaintext, Charsets.UTF_8))

@@ -1,5 +1,7 @@
 package io.github.venompool888.fluidcapsule.overlay
 
+import io.github.venompool888.fluidcapsule.ui.motion.applyNativeRefreshRate
+
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
@@ -40,6 +42,7 @@ import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
 import io.github.venompool888.fluidcapsule.settings.UserSettings
+import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.ViewSpringProperty
 import io.github.venompool888.fluidcapsule.ui.motion.ViewSpringTarget
@@ -412,17 +415,17 @@ internal object OtpCapsuleOverlayController {
 
         if (refs.isIsland) {
             refs.sourceView.visibility = View.VISIBLE
-            refs.sourceView.text = "已复制"
+            refs.sourceView.text = appContext.getString(R.string.overlay_otp_copied_short)
             refs.sourceView.setTextColor(ISLAND_COPY_MINT)
             refs.otpView.text = if (presentation.showCodeDirectly && !presentation.maskClipboardPreview) {
                 presentation.otp
             } else {
-                "验证码"
+                appContext.getString(R.string.overlay_otp_copied_label)
             }
             refs.otpView.setTextColor(ISLAND_COPY_MINT)
         } else {
             refs.sourceView.visibility = View.GONE
-            refs.otpView.text = presentation.copiedLabel()
+            refs.otpView.text = presentation.copiedLabel(appContext.activeLocale())
             refs.otpView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             refs.otpView.letterSpacing = 0.02f
         }
@@ -614,6 +617,7 @@ internal object OtpCapsuleOverlayController {
             fitInsetsTypes = 0
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            applyNativeRefreshRate(context)
         }
     }
 
@@ -637,6 +641,7 @@ internal object OtpCapsuleOverlayController {
             y = topY
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            applyNativeRefreshRate(context)
         }
     }
 
@@ -656,7 +661,7 @@ internal object OtpCapsuleOverlayController {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(context, 999f).toFloat()
             setColor(PITCH_BLACK)
-            setStroke(dp(context, 1f), ISLAND_STROKE_COLOR)
+            setStroke(dp(context, 1.25f), 0x5C38BDF8)
         }
         val rippleBackground = RippleDrawable(
             ColorStateList.valueOf(ISLAND_RIPPLE_COLOR),
@@ -712,7 +717,7 @@ internal object OtpCapsuleOverlayController {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = dp(context, 68f)
-            text = presentation.sourceLabel ?: "验证码"
+            text = presentation.sourceLabel ?: context.getString(R.string.overlay_otp_default_source)
         }
         leftWing.addView(
             sourceView,
@@ -739,7 +744,7 @@ internal object OtpCapsuleOverlayController {
                 fontFeatureSettings = "tnum"
                 letterSpacing = 0.06f
             } else {
-                text = "点击复制"
+                text = context.getString(R.string.overlay_otp_tap_copy_short)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 letterSpacing = 0.01f
             }
@@ -903,7 +908,7 @@ internal object OtpCapsuleOverlayController {
                 fontFeatureSettings = "tnum"
                 letterSpacing = 0.08f
             } else {
-                text = "点击复制验证码"
+                text = context.getString(R.string.overlay_otp_tap_copy_long)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 letterSpacing = 0.01f
             }
@@ -945,7 +950,7 @@ internal object OtpCapsuleOverlayController {
             },
         )
         val copyLabel = TextView(context).apply {
-            text = "复制"
+            text = context.getString(R.string.overlay_otp_copy_chip)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.chipInkColor)

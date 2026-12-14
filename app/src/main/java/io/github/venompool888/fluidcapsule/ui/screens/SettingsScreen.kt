@@ -66,14 +66,18 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.venompool888.fluidcapsule.R
+import io.github.venompool888.fluidcapsule.settings.AppLanguage
 import io.github.venompool888.fluidcapsule.settings.CapsuleDisplayDuration
+import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
 import io.github.venompool888.fluidcapsule.settings.ThemeMode
+import io.github.venompool888.fluidcapsule.shizuku.ShizukuAvailability
 import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.SectionLabel
 import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
@@ -100,18 +104,24 @@ fun SettingsScreen(
     syncSummary: SyncSummaryState,
     rawDiagnosticsText: String,
     appVersionName: String,
+    shizukuAvailability: ShizukuAvailability,
+    shizukuGrantInProgress: Boolean,
     focusPermissionsRequestId: Int,
     bottomContentPadding: Dp,
+    onSelectAppLanguage: (AppLanguage) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
     onCapsuleDurationChange: (Int) -> Unit,
     onToggleShowOtpDirectly: (Boolean) -> Unit,
     onToggleOtpOverlay: (Boolean) -> Unit,
+    onToggleDownloadCapsule: (Boolean) -> Unit,
+    onSelectDownloadRingMode: (DownloadRingMode) -> Unit,
     onToggleMaskClipboard: (Boolean) -> Unit,
     onToggleShowWhitelistContent: (Boolean) -> Unit,
     onOpenSyncSettings: () -> Unit,
     onToggleKeepAlive: (Boolean) -> Unit,
     onRequestPostNotificationsOrOpenSettings: () -> Unit,
+    onOpenSensitiveNotificationAuth: () -> Unit,
     onOpenPromotionSettings: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
     onOpenGitHubRepository: () -> Unit,
@@ -156,10 +166,10 @@ fun SettingsScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 1. 外观与主题配色
+        // 1. Appearance & Language
         SectionLabel(
-            title = "外观与主题配色",
-            subtitle = "默认使用流体胶囊三彩品牌配色，不会修改手机系统主题",
+            title = stringResource(R.string.settings_appearance_title),
+            subtitle = stringResource(R.string.settings_appearance_subtitle),
             trailing = {
                 AnimatedVisibility(
                     visible = !settingsState.dynamicColorEnabled,
@@ -189,16 +199,18 @@ fun SettingsScreen(
         )
         TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
             val themeChoices = listOf(
-                ThemeMode.LIGHT to "浅色",
-                ThemeMode.DARK to "深色",
-                ThemeMode.SYSTEM to "跟随系统",
+                ThemeMode.LIGHT to stringResource(R.string.theme_mode_light),
+                ThemeMode.DARK to stringResource(R.string.theme_mode_dark),
+                ThemeMode.SYSTEM to stringResource(R.string.theme_mode_system),
             )
             Text(
-                text = when (settingsState.themeMode) {
-                    ThemeMode.DARK -> "当前：始终使用暗色外观"
-                    ThemeMode.LIGHT -> "当前：始终使用浅色外观"
-                    ThemeMode.SYSTEM -> "当前：跟随系统自动切换"
-                },
+                text = stringResource(
+                    when (settingsState.themeMode) {
+                        ThemeMode.DARK -> R.string.settings_theme_status_dark
+                        ThemeMode.LIGHT -> R.string.settings_theme_status_light
+                        ThemeMode.SYSTEM -> R.string.settings_theme_status_system
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 10.dp),
@@ -217,7 +229,14 @@ fun SettingsScreen(
                             index = index,
                             count = themeChoices.size,
                         ),
-                        label = { Text(label) },
+                        label = {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
             }
@@ -226,17 +245,67 @@ fun SettingsScreen(
                 color = scheme.outlineVariant.copy(alpha = 0.5f),
             )
             SettingSwitchRow(
-                title = "跟随壁纸动态取色",
-                summary = "开启后改用系统壁纸 Material You 取色；默认关闭以保持品牌三彩配色",
+                title = stringResource(R.string.settings_dynamic_color_title),
+                summary = stringResource(R.string.settings_dynamic_color_summary),
                 checked = settingsState.dynamicColorEnabled,
                 onCheckedChange = onToggleDynamicColor,
             )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = scheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            Text(
+                text = stringResource(R.string.settings_language_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = stringResource(
+                    if (settingsState.appLanguage == AppLanguage.SYSTEM) {
+                        R.string.settings_language_summary_system
+                    } else {
+                        R.string.settings_language_summary_explicit
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+            )
+            val languageChoices = listOf(
+                AppLanguage.SYSTEM to stringResource(R.string.language_follow_system),
+                AppLanguage.ENGLISH to "English",
+                AppLanguage.CHINESE to "简体中文",
+                AppLanguage.RUSSIAN to "Русский",
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                languageChoices.forEach { (language, label) ->
+                    FilterChip(
+                        selected = settingsState.appLanguage == language,
+                        onClick = {
+                            if (settingsState.appLanguage != language) {
+                                view.performTickHaptic()
+                            }
+                            onSelectAppLanguage(language)
+                        },
+                        label = {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+            }
         }
 
-        // 2. 全局胶囊时长与隐私
+        // 2. Duration & Privacy
         SectionLabel(
-            title = "全局胶囊时长与隐私",
-            subtitle = "控制胶囊停留窗口以及锁屏和剪贴板中的敏感内容",
+            title = stringResource(R.string.settings_privacy_title),
+            subtitle = stringResource(R.string.settings_privacy_subtitle),
         )
         TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
             Row(
@@ -246,18 +315,18 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "单条胶囊显示时长",
+                        text = stringResource(R.string.settings_duration_title),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
-                        text = "1–30 分钟连续可调；从下一条胶囊开始生效",
+                        text = stringResource(R.string.settings_duration_summary),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
                 }
                 RollingStatusBadge(
                     number = sliderValue.roundToInt(),
-                    suffix = " 分钟",
+                    suffix = stringResource(R.string.common_minutes_short, 0).removePrefix("0"),
                     tone = StatusTone.PRIMARY,
                 )
             }
@@ -286,7 +355,10 @@ fun SettingsScreen(
                         onCapsuleDurationChange(next)
                     },
                 ) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "减少显示时长")
+                    Icon(
+                        Icons.Rounded.Remove,
+                        contentDescription = stringResource(R.string.settings_duration_dec_desc),
+                    )
                 }
                 Slider(
                     value = sliderValue,
@@ -321,7 +393,10 @@ fun SettingsScreen(
                         onCapsuleDurationChange(next)
                     },
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "增加显示时长")
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.settings_duration_inc_desc),
+                    )
                 }
             }
 
@@ -338,7 +413,13 @@ fun SettingsScreen(
                             sliderValue = preset.toFloat()
                             onCapsuleDurationChange(preset)
                         },
-                        label = { Text("$preset 分钟") },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.common_minutes_short, preset),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
                     )
                 }
             }
@@ -348,44 +429,103 @@ fun SettingsScreen(
                 color = scheme.outlineVariant.copy(alpha = 0.5f),
             )
             SettingSwitchRow(
-                title = "直接显示验证码",
-                summary = "包含锁屏胶囊；关闭后仍可点击复制",
+                title = stringResource(R.string.settings_show_otp_title),
+                summary = stringResource(R.string.settings_show_otp_summary),
                 checked = settingsState.showOtpDirectly,
                 onCheckedChange = onToggleShowOtpDirectly,
             )
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
             SettingSwitchRow(
-                title = "验证码一键复制胶囊弹窗",
-                summary = when {
-                    healthState.accessibilityReady ->
-                        "仅对验证码生效；在顶部摄像头区域弹出灵动岛，点一下直接复制"
-                    healthState.overlayPermissionGranted ->
-                        "仅对验证码生效；已授予悬浮窗兜底权限（开启无障碍可贴顶围绕摄像头显示）"
-                    else ->
-                        "仅对验证码生效；开启无障碍保活（推荐）或悬浮窗权限后点一下直接复制"
-                },
+                title = stringResource(R.string.settings_otp_overlay_title),
+                summary = stringResource(
+                    when {
+                        healthState.accessibilityReady -> R.string.settings_otp_overlay_island
+                        healthState.overlayPermissionGranted -> R.string.settings_otp_overlay_overlay
+                        else -> R.string.settings_otp_overlay_need_perm
+                    },
+                ),
                 checked = settingsState.otpOverlayEnabled,
                 onCheckedChange = onToggleOtpOverlay,
             )
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
             SettingSwitchRow(
-                title = "隐藏剪贴板预览",
-                summary = "复制验证码时，用掩码保护系统预览",
+                title = stringResource(R.string.settings_dl_capsule_title),
+                summary = stringResource(
+                    when {
+                        healthState.accessibilityReady -> R.string.settings_dl_capsule_island
+                        healthState.overlayPermissionGranted -> R.string.settings_dl_capsule_overlay
+                        else -> R.string.settings_dl_capsule_system
+                    },
+                ),
+                checked = settingsState.downloadCapsuleEnabled,
+                onCheckedChange = onToggleDownloadCapsule,
+            )
+            AnimatedVisibility(
+                visible = settingsState.downloadCapsuleEnabled,
+                enter = Motion.expandVerticalEnter(reducedMotion),
+                exit = Motion.shrinkVerticalExit(reducedMotion),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val ringChoices = listOf(
+                        DownloadRingMode.PERCENT to stringResource(R.string.settings_dl_ring_percent),
+                        DownloadRingMode.SIZE to stringResource(R.string.settings_dl_ring_size),
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        ringChoices.forEachIndexed { index, (mode, label) ->
+                            SegmentedButton(
+                                selected = settingsState.downloadRingMode == mode,
+                                onClick = {
+                                    if (settingsState.downloadRingMode != mode) {
+                                        view.performTickHaptic()
+                                    }
+                                    onSelectDownloadRingMode(mode)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = ringChoices.size,
+                                ),
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_dl_ring_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_mask_clipboard_title),
+                summary = stringResource(R.string.settings_mask_clipboard_summary),
                 checked = settingsState.maskOtpClipboardPreview,
                 onCheckedChange = onToggleMaskClipboard,
             )
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
             SettingSwitchRow(
-                title = "白名单显示正文",
-                summary = "包含锁屏；适用于已信任的通知来源",
+                title = stringResource(R.string.settings_whitelist_content_title),
+                summary = stringResource(R.string.settings_whitelist_content_summary),
                 checked = settingsState.showWhitelistContent,
                 onCheckedChange = onToggleShowWhitelistContent,
             )
         }
 
-        // 3. 短信云同步 (streamlined 1-row card)
+        // 3. Cloud SMS Sync (streamlined 1-row card)
         SectionLabel(
-            title = "短信云同步",
+            title = stringResource(R.string.settings_sync_section_title),
         )
         val syncInteraction = remember { MutableInteractionSource() }
         val syncColorSpec = Motion.colorSpec(reducedMotion)
@@ -430,21 +570,22 @@ fun SettingsScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "短信云同步",
+                        text = stringResource(R.string.settings_sync_card_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     val syncLine = when {
                         syncSummary.isLive && syncSummary.account.isNotBlank() ->
-                            "实时在线 · ${syncSummary.account}"
-                        syncSummary.isLive -> "实时在线"
+                            stringResource(R.string.settings_sync_live_account, syncSummary.account)
+                        syncSummary.isLive -> stringResource(R.string.settings_sync_live)
                         syncSummary.reconnecting && syncSummary.account.isNotBlank() ->
-                            "重连中 · ${syncSummary.account}"
-                        syncSummary.reconnecting -> "重连中 · ${syncSummary.lastError}"
+                            stringResource(R.string.settings_sync_reconnecting_account, syncSummary.account)
+                        syncSummary.reconnecting ->
+                            stringResource(R.string.settings_sync_reconnecting_error, syncSummary.lastError)
                         syncSummary.isConnected && syncSummary.account.isNotBlank() ->
-                            "连接中 · ${syncSummary.account}"
-                        syncSummary.isConnected -> "连接中"
-                        else -> "未连接 · 从另一部手机接收短信胶囊"
+                            stringResource(R.string.settings_sync_connecting_account, syncSummary.account)
+                        syncSummary.isConnected -> stringResource(R.string.settings_sync_connecting)
+                        else -> stringResource(R.string.settings_sync_disconnected)
                     }
                     Text(
                         text = syncLine,
@@ -456,13 +597,13 @@ fun SettingsScreen(
                 }
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "进入短信云同步设置",
+                    contentDescription = stringResource(R.string.settings_sync_open_desc),
                     tint = scheme.onSurfaceVariant,
                 )
             }
         }
 
-        // 4. 权限与后台保活 (single authoritative Permissions & Keep-Alive Hub)
+        // 4. Permissions & Keep-Alive
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -472,8 +613,8 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             SectionLabel(
-                title = "权限与后台保活",
-                subtitle = "系统通道授权与后台保活设置",
+                title = stringResource(R.string.settings_permissions_title),
+                subtitle = stringResource(R.string.settings_permissions_subtitle),
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -481,13 +622,16 @@ fun SettingsScreen(
                     ) {
                         RollingStatusBadge(
                             number = healthState.coreReadyCount,
-                            suffix = "/${SystemHealthState.CORE_CHECK_COUNT} 核心就绪",
+                            suffix = stringResource(
+                                R.string.settings_permissions_ready_suffix,
+                                SystemHealthState.CORE_CHECK_COUNT,
+                            ),
                             tone = if (healthState.isAllCoreReady) StatusTone.SUCCESS else StatusTone.WARNING,
                         )
                         IconButton(onClick = onRefreshDiagnostics) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "刷新诊断状态",
+                                contentDescription = stringResource(R.string.settings_refresh_diag_desc),
                                 tint = scheme.onSurfaceVariant,
                             )
                         }
@@ -499,96 +643,163 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             ) {
                 SettingSwitchRow(
-                    title = "前台保活服务",
-                    summary = "常驻保活通知对抗后台清理",
+                    title = stringResource(R.string.settings_keepalive_title),
+                    summary = stringResource(R.string.settings_keepalive_summary),
                     checked = settingsState.keepAliveEnabled,
                     onCheckedChange = onToggleKeepAlive,
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
                 HealthCheckRow(
-                    title = "通知读取",
+                    title = stringResource(R.string.settings_perm_listener_title),
                     ready = healthState.listenerReady,
                     pending = healthState.notificationListenerEnabled && !healthState.listenerConnected,
-                    detail = when {
-                        healthState.listenerReady -> "已授权且监听服务在线"
-                        healthState.notificationListenerEnabled -> "已授权，等待系统重绑"
-                        else -> "读取短信验证码与白名单通知"
-                    },
-                    actionLabel = if (healthState.listenerReady) "已开启" else "去开启",
+                    detail = stringResource(
+                        when {
+                            healthState.listenerReady -> R.string.settings_perm_listener_ready
+                            healthState.notificationListenerEnabled -> R.string.settings_perm_listener_pending
+                            else -> R.string.settings_perm_listener_needed
+                        },
+                    ),
+                    actionLabel = stringResource(
+                        if (healthState.listenerReady) {
+                            R.string.settings_action_enabled
+                        } else {
+                            R.string.settings_action_enable
+                        },
+                    ),
                     onAction = { SystemHealthChecker.openNotificationListenerSettings(context) },
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
                 HealthCheckRow(
-                    title = "通知发布",
+                    title = stringResource(R.string.settings_perm_post_title),
                     ready = healthState.postNotificationsGranted,
-                    detail = if (healthState.postNotificationsGranted) "已允许发送状态栏胶囊" else "未授予通知发布权限",
-                    actionLabel = if (healthState.postNotificationsGranted) "已开启" else "去授权",
+                    detail = stringResource(
+                        if (healthState.postNotificationsGranted) {
+                            R.string.settings_perm_post_ready
+                        } else {
+                            R.string.settings_perm_post_needed
+                        },
+                    ),
+                    actionLabel = stringResource(
+                        if (healthState.postNotificationsGranted) {
+                            R.string.settings_action_enabled
+                        } else {
+                            R.string.settings_action_grant
+                        },
+                    ),
                     onAction = onRequestPostNotificationsOrOpenSettings,
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
                 HealthCheckRow(
-                    title = "受限敏感通知权限",
+                    title = stringResource(R.string.settings_perm_sensitive_title),
                     ready = healthState.sensitiveNotificationsGranted,
-                    detail = if (healthState.sensitiveNotificationsGranted) {
-                        "已允许读取敏感验证码"
-                    } else {
-                        "Android 15+ 默认拦截，需在应用详情授权"
-                    },
-                    actionLabel = if (healthState.sensitiveNotificationsGranted) "已开启" else "去授权",
-                    onAction = { SystemHealthChecker.openSensitiveNotificationSettings(context) },
+                    detail = stringResource(
+                        when {
+                            healthState.sensitiveNotificationsGranted -> R.string.settings_perm_sensitive_ready
+                            shizukuGrantInProgress -> R.string.settings_perm_sensitive_granting
+                            shizukuAvailability == ShizukuAvailability.READY ||
+                                shizukuAvailability == ShizukuAvailability.PERMISSION_REQUIRED ->
+                                R.string.settings_perm_sensitive_shizuku
+                            else -> R.string.settings_perm_sensitive_needed
+                        },
+                    ),
+                    actionLabel = stringResource(
+                        when {
+                            healthState.sensitiveNotificationsGranted -> R.string.settings_action_enabled
+                            shizukuGrantInProgress -> R.string.settings_action_granting
+                            else -> R.string.settings_action_grant
+                        },
+                    ),
+                    onAction = onOpenSensitiveNotificationAuth,
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
                 HealthCheckRow(
-                    title = "实时通知提升",
+                    title = stringResource(R.string.settings_perm_promoted_title),
                     ready = healthState.promotedNotificationsAllowed,
-                    detail = if (healthState.promotedNotificationsAllowed) {
-                        "已允许展示状态栏胶囊芯片"
-                    } else {
-                        "开启后可高亮展示状态栏胶囊"
-                    },
-                    actionLabel = if (healthState.promotedNotificationsAllowed) "已允许" else "去设置",
+                    detail = stringResource(
+                        if (healthState.promotedNotificationsAllowed) {
+                            R.string.settings_perm_promoted_ready
+                        } else {
+                            R.string.settings_perm_promoted_needed
+                        },
+                    ),
+                    actionLabel = stringResource(
+                        if (healthState.promotedNotificationsAllowed) {
+                            R.string.settings_action_allowed
+                        } else {
+                            R.string.settings_action_setup
+                        },
+                    ),
                     onAction = onOpenPromotionSettings,
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
                 HealthCheckRow(
-                    title = "忽略电池优化",
+                    title = stringResource(R.string.settings_perm_battery_title),
                     ready = healthState.batteryOptimizationIgnored,
-                    detail = if (healthState.batteryOptimizationIgnored) "已在后台白名单中" else "建议设为不受限制",
-                    actionLabel = if (healthState.batteryOptimizationIgnored) "不受限" else "去申请",
+                    detail = stringResource(
+                        if (healthState.batteryOptimizationIgnored) {
+                            R.string.settings_perm_battery_ready
+                        } else {
+                            R.string.settings_perm_battery_needed
+                        },
+                    ),
+                    actionLabel = stringResource(
+                        if (healthState.batteryOptimizationIgnored) {
+                            R.string.settings_action_unrestricted
+                        } else {
+                            R.string.settings_action_request
+                        },
+                    ),
                     onAction = { SystemHealthChecker.openBatteryOptimizationSettings(context) },
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
                 HealthCheckRow(
-                    title = "悬浮窗权限（验证码弹窗）",
+                    title = stringResource(R.string.settings_perm_overlay_title),
                     ready = healthState.overlayPermissionGranted,
                     optional = true,
-                    detail = if (healthState.overlayPermissionGranted) {
-                        "已允许展示验证码一键复制胶囊"
-                    } else {
-                        "可选，用于在顶部弹出点一下即复制的验证码胶囊"
-                    },
-                    actionLabel = if (healthState.overlayPermissionGranted) "已开启" else "去授权",
+                    detail = stringResource(
+                        if (healthState.overlayPermissionGranted) {
+                            R.string.settings_perm_overlay_ready
+                        } else {
+                            R.string.settings_perm_overlay_needed
+                        },
+                    ),
+                    actionLabel = stringResource(
+                        if (healthState.overlayPermissionGranted) {
+                            R.string.settings_action_enabled
+                        } else {
+                            R.string.settings_action_grant
+                        },
+                    ),
                     onAction = { SystemHealthChecker.openOverlayPermissionSettings(context) },
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
                 HealthCheckRow(
-                    title = "无障碍保活服务",
+                    title = stringResource(R.string.settings_perm_a11y_title),
                     ready = healthState.accessibilityReady,
                     pending = healthState.accessibilityKeepAliveEnabled && !healthState.accessibilityConnected,
                     optional = true,
-                    detail = when {
-                        healthState.accessibilityReady -> "无障碍运行中（同时启用顶部挖孔灵动岛）"
-                        healthState.accessibilityKeepAliveEnabled -> "已在系统开启，等待连接"
-                        else -> "可选，对抗激进杀后台并启用顶部灵动岛"
-                    },
-                    actionLabel = if (healthState.accessibilityReady) "已开启" else "去设置",
+                    detail = stringResource(
+                        when {
+                            healthState.accessibilityReady -> R.string.settings_perm_a11y_ready
+                            healthState.accessibilityKeepAliveEnabled -> R.string.settings_perm_a11y_pending
+                            else -> R.string.settings_perm_a11y_needed
+                        },
+                    ),
+                    actionLabel = stringResource(
+                        if (healthState.accessibilityReady) {
+                            R.string.settings_action_enabled
+                        } else {
+                            R.string.settings_action_setup
+                        },
+                    ),
                     onAction = { SystemHealthChecker.openAccessibilitySettings(context) },
                 )
             }
@@ -622,12 +833,18 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "开发者原始字段",
+                    text = stringResource(R.string.settings_raw_diag_title),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Icon(
                     imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = if (showRawDiagnostics) "收起原始诊断字段" else "展开原始诊断字段",
+                    contentDescription = stringResource(
+                        if (showRawDiagnostics) {
+                            R.string.settings_raw_diag_collapse
+                        } else {
+                            R.string.settings_raw_diag_expand
+                        },
+                    ),
                     modifier = Modifier.graphicsLayer { rotationZ = rawChevronRotation },
                 )
             }
@@ -686,12 +903,12 @@ fun SettingsScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "GitHub 项目仓库",
+                        text = stringResource(R.string.settings_github_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Venompool888/FluidCapsule · v$appVersionName · 开源说明与新版下载",
+                        text = stringResource(R.string.settings_github_subtitle, appVersionName),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -700,7 +917,7 @@ fun SettingsScreen(
                 }
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = "打开 GitHub 项目仓库",
+                    contentDescription = stringResource(R.string.settings_github_open_desc),
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
@@ -781,6 +998,9 @@ private fun HealthCheckRow(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = actionColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
     }

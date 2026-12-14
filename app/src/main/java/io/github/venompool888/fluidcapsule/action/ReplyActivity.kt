@@ -38,6 +38,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.ViewSpringProperty
@@ -103,13 +104,13 @@ class ReplyActivity : Activity() {
     private fun buildContent(): View {
         val conversationTitle = intent.getStringExtra(EXTRA_CONVERSATION_TITLE)
             .orEmpty()
-            .ifBlank { "这条消息" }
+            .ifBlank { getString(R.string.reply_fallback_conversation) }
         val sourceLabel = intent.getStringExtra(EXTRA_SOURCE_LABEL)
             .orEmpty()
-            .ifBlank { "原应用" }
+            .ifBlank { getString(R.string.reply_fallback_app) }
         val originalMessage = intent.getStringExtra(EXTRA_ORIGINAL_MESSAGE)
             .orEmpty()
-            .ifBlank { "未能读取原消息" }
+            .ifBlank { getString(R.string.reply_fallback_message) }
 
         val frame = FrameLayout(this).apply {
             isClickable = true
@@ -153,14 +154,14 @@ class ReplyActivity : Activity() {
         }
         val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         heading.addView(TextView(this).apply {
-            text = "回复 $conversationTitle"
+            text = getString(R.string.reply_header_fmt, conversationTitle)
             textSize = 22f
             setTextColor(palette.primaryText)
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
         }, matchWidthWrapHeight())
         heading.addView(TextView(this).apply {
-            text = "通过 $sourceLabel 发送"
+            text = getString(R.string.reply_via_fmt, sourceLabel)
             textSize = 13f
             setTextColor(palette.secondaryText)
             setPadding(0, dp(3), 0, 0)
@@ -169,7 +170,7 @@ class ReplyActivity : Activity() {
         header.addView(ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             setColorFilter(palette.secondaryText)
-            contentDescription = "关闭回复"
+            contentDescription = getString(R.string.reply_close_desc)
             background = rippleRounded(palette.controlFill, 100f)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             attachPressScale()
@@ -178,7 +179,7 @@ class ReplyActivity : Activity() {
         sheet.addView(header, matchWidthWrapHeight())
 
         sheet.addView(TextView(this).apply {
-            text = "原消息"
+            text = getString(R.string.reply_original_label)
             textSize = 13f
             setTextColor(palette.secondaryText)
         }, matchWidthWrapHeight().apply {
@@ -198,7 +199,7 @@ class ReplyActivity : Activity() {
         val smartReplies = intent.getStringArrayListExtra(EXTRA_SMART_REPLIES).orEmpty()
         if (smartReplies.isNotEmpty()) {
             sheet.addView(TextView(this).apply {
-                text = "快捷回复"
+                text = getString(R.string.reply_smart_label)
                 textSize = 13f
                 setTextColor(palette.secondaryText)
             }, matchWidthWrapHeight().apply {
@@ -239,7 +240,7 @@ class ReplyActivity : Activity() {
 
         inputBackground = inputShape(focused = false)
         replyInput = EditText(this).apply {
-            hint = "输入回复…"
+            hint = getString(R.string.reply_input_hint)
             textSize = 17f
             setTextColor(palette.primaryText)
             setHintTextColor(palette.hintText)
@@ -271,7 +272,7 @@ class ReplyActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         controls.addView(Button(this).apply {
-            text = "取消"
+            text = getString(R.string.common_cancel)
             textSize = 16f
             isAllCaps = false
             setTextColor(palette.secondaryText)
@@ -280,7 +281,7 @@ class ReplyActivity : Activity() {
             setOnClickListener { dismissAnimated() }
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(10) })
         sendButton = Button(this).apply {
-            text = "发送"
+            text = getString(R.string.reply_send_btn)
             textSize = 16f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
@@ -387,7 +388,7 @@ class ReplyActivity : Activity() {
             CapsuleCoordinator.consume(this, intent.getStringExtra(EXTRA_EVENT_ID))
             finish()
         } catch (_: PendingIntent.CanceledException) {
-            Toast.makeText(this, "原回复动作已失效", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.reply_action_expired), Toast.LENGTH_SHORT).show()
         }
     }
 

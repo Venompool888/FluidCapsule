@@ -16,6 +16,7 @@ internal object MessageDisplayFormatter {
         appLabel: String,
         displayTitle: String,
         maxChars: Int,
+        locale: java.util.Locale = java.util.Locale.ENGLISH,
     ): String = formatDisplay(
         messageTexts = messageTexts,
         primaryText = primaryText,
@@ -23,6 +24,7 @@ internal object MessageDisplayFormatter {
         appLabel = appLabel,
         displayTitle = displayTitle,
         maxChars = maxChars,
+        locale = locale,
     ).body
 
     fun formatDisplay(
@@ -32,6 +34,7 @@ internal object MessageDisplayFormatter {
         appLabel: String,
         displayTitle: String,
         maxChars: Int,
+        locale: java.util.Locale = java.util.Locale.ENGLISH,
     ): FormattedMessageDisplay {
         val safeMaxChars = maxChars.coerceAtLeast(0)
         val visibleMessages = (messageTexts.ifEmpty { listOf(primaryText) })
@@ -70,7 +73,12 @@ internal object MessageDisplayFormatter {
                     !text.equals(displayTitle, ignoreCase = true)
             }
             .toList()
-        val body = (fallbackLines.firstOrNull() ?: "有新通知").take(safeMaxChars)
+        val defaultFallback = when (locale.language) {
+            "zh" -> "有新通知"
+            "ru" -> "Новое уведомление"
+            else -> "New notification"
+        }
+        val body = (fallbackLines.firstOrNull() ?: defaultFallback).take(safeMaxChars)
         val expanded = if (fallbackLines.size > 1) {
             fallbackLines.joinToString("\n").take(safeMaxChars)
         } else {

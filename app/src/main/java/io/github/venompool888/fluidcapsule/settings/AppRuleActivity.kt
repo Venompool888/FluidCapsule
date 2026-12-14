@@ -70,9 +70,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.ui.components.AppIconBadge
 import io.github.venompool888.fluidcapsule.ui.components.ConfirmAlertDialog
 import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
@@ -83,6 +85,7 @@ import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.components.splitFormattedAroundNumber
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.performConfirmHaptic
 import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
@@ -120,11 +123,11 @@ class AppRuleActivity : ComponentActivity() {
         val isSyncedSms = sourcePackage == packageName
         val rawLabel = intent.getStringExtra(EXTRA_LABEL).orEmpty().trim()
         val displayName = if (isSyncedSms) {
-            SYNCED_SMS_LABEL
+            getString(R.string.apps_cloud_sms_label)
         } else {
             rawLabel.ifBlank { resolveAppLabel(sourcePackage) ?: sourcePackage }
         }
-        title = "$displayName · 专属规则"
+        title = getString(R.string.app_rule_title_fmt, displayName)
 
         refreshEnvironmentState()
         enableEdgeToEdge()
@@ -172,7 +175,6 @@ class AppRuleActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PACKAGE = "package"
         const val EXTRA_LABEL = "label"
-        private const val SYNCED_SMS_LABEL = "云同步短信"
 
         fun createIntent(
             context: Context,
@@ -258,7 +260,7 @@ private fun AppRuleScreen(
         includeKeywords = persistedRule.includeKeywords
         excludeKeywords = persistedRule.excludeKeywords
         coroutineScope.launch {
-            snackbarHostState.showSnackbar("规则已保存，下一条通知开始生效")
+            snackbarHostState.showSnackbar(context.getString(R.string.app_rule_saved_msg))
         }
     }
 
@@ -277,7 +279,7 @@ private fun AppRuleScreen(
         includeKeywords = defaultRule.includeKeywords
         excludeKeywords = defaultRule.excludeKeywords
         coroutineScope.launch {
-            snackbarHostState.showSnackbar("已恢复默认规则")
+            snackbarHostState.showSnackbar(context.getString(R.string.app_rule_reset_msg))
         }
     }
 
@@ -298,14 +300,14 @@ private fun AppRuleScreen(
                     IconButton(onClick = ::attemptNavigateBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "返回，专属规则",
+                            contentDescription = stringResource(R.string.app_rule_back_desc),
                         )
                     }
                 },
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "专属规则 · $displayName",
+                            text = stringResource(R.string.app_rule_title_fmt, displayName),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -328,7 +330,7 @@ private fun AppRuleScreen(
                         exit = Motion.shrinkHorizontalExit(actionReducedMotion),
                     ) {
                         StatusBadge(
-                            text = "未保存",
+                            text = stringResource(R.string.app_rule_unsaved),
                             tone = StatusTone.WARNING,
                             leadingDot = true,
                             modifier = Modifier.padding(end = 12.dp),
@@ -369,8 +371,9 @@ private fun AppRuleScreen(
                                 .pressScale(resetInteraction),
                         ) {
                             Text(
-                                text = "恢复继承全局设置",
+                                text = stringResource(R.string.app_rule_reset_btn),
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -387,8 +390,9 @@ private fun AppRuleScreen(
                                 .pressScale(saveInteraction),
                         ) {
                             Text(
-                                text = "保存专属规则",
+                                text = stringResource(R.string.app_rule_save_btn),
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -440,17 +444,25 @@ private fun AppRuleScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (isSyncedSms) {
-                                StatusBadge(text = "云同步通道", tone = StatusTone.PRIMARY)
+                                StatusBadge(
+                                    text = stringResource(R.string.app_rule_badge_cloud_sms),
+                                    tone = StatusTone.PRIMARY,
+                                )
                             } else if (isDefaultSmsApp) {
-                                StatusBadge(text = "默认短信", tone = StatusTone.SECONDARY)
+                                StatusBadge(
+                                    text = stringResource(R.string.app_rule_badge_default_sms),
+                                    tone = StatusTone.SECONDARY,
+                                )
                             }
                         }
                         Text(
-                            text = if (isSyncedSms) {
-                                "控制通过「短信云同步」接收并弹出的云同步短信胶囊行为（停留时间、优先级与正文隐私）。"
-                            } else {
-                                "这些设置仅影响此应用；选择「继承」或「跟随全局」时将使用全局设置。"
-                            },
+                            text = stringResource(
+                                if (isSyncedSms) {
+                                    R.string.app_rule_desc_cloud_sms
+                                } else {
+                                    R.string.app_rule_desc_normal
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -463,8 +475,8 @@ private fun AppRuleScreen(
             if (!globalHistoryEnabled) {
                 ContextBanner(
                     icon = Icons.Rounded.Info,
-                    title = "全局「记录新通知」当前已暂停",
-                    message = "即使此应用开启「写入本地通知历史」，新通知目前也不会写入历史记录；请先在历史管理或设置中开启全局记录。",
+                    title = stringResource(R.string.app_rule_global_history_paused_title),
+                    message = stringResource(R.string.app_rule_global_history_paused_msg),
                     containerColor = scheme.secondaryContainer,
                     contentColor = scheme.onSecondaryContainer,
                 )
@@ -472,20 +484,32 @@ private fun AppRuleScreen(
 
             TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
                 SectionLabel(
-                    title = "胶囊停留时间",
-                    subtitle = "设置单条胶囊的保留时长；0 表示继承全局设置",
+                    title = stringResource(R.string.app_rule_ttl_title),
+                    subtitle = stringResource(R.string.app_rule_ttl_subtitle),
                     trailing = {
                         if (ttlMinutes == 0) {
+                            val (inheritPrefix, inheritSuffix) = splitFormattedAroundNumber(
+                                stringResource(
+                                    R.string.app_rule_ttl_inherit_format,
+                                    globalDurationMinutes,
+                                ),
+                                globalDurationMinutes.toLong(),
+                            )
                             RollingStatusBadge(
                                 number = globalDurationMinutes,
-                                prefix = "继承全局（",
-                                suffix = " 分钟）",
+                                prefix = inheritPrefix,
+                                suffix = inheritSuffix,
                                 tone = StatusTone.NEUTRAL,
                             )
                         } else {
+                            val (minPrefix, minSuffix) = splitFormattedAroundNumber(
+                                stringResource(R.string.common_minutes_short, ttlMinutes),
+                                ttlMinutes.toLong(),
+                            )
                             RollingStatusBadge(
                                 number = ttlMinutes,
-                                suffix = " 分钟",
+                                prefix = minPrefix,
+                                suffix = minSuffix,
                                 tone = StatusTone.PRIMARY,
                             )
                         }
@@ -510,7 +534,7 @@ private fun AppRuleScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Remove,
-                            contentDescription = "减少胶囊停留时间",
+                            contentDescription = stringResource(R.string.app_rule_ttl_dec_desc),
                         )
                     }
                     Slider(
@@ -537,7 +561,7 @@ private fun AppRuleScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
-                            contentDescription = "增加胶囊停留时间",
+                            contentDescription = stringResource(R.string.app_rule_ttl_inc_desc),
                         )
                     }
                 }
@@ -547,11 +571,11 @@ private fun AppRuleScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val ttlPresets = listOf(
-                        0 to "继承全局",
-                        1 to "1 分钟",
-                        5 to "5 分钟",
-                        15 to "15 分钟",
-                        30 to "30 分钟",
+                        0 to stringResource(R.string.app_rule_ttl_inherit_chip),
+                        1 to stringResource(R.string.common_minutes_short, 1),
+                        5 to stringResource(R.string.common_minutes_short, 5),
+                        15 to stringResource(R.string.common_minutes_short, 15),
+                        30 to stringResource(R.string.common_minutes_short, 30),
                     )
                     ttlPresets.forEach { (minutes, label) ->
                         val selected = ttlMinutes == minutes
@@ -585,8 +609,8 @@ private fun AppRuleScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         ContextBanner(
                             icon = Icons.Rounded.WarningAmber,
-                            title = "受全局展示时长上限限制",
-                            message = "当前全局单条胶囊显示时长为 $globalDurationMinutes 分钟。胶囊队列的展示窗口上限由全局时长封顶，此应用实际展示达到 $globalDurationMinutes 分钟后仍会先收起。",
+                            title = stringResource(R.string.app_rule_ttl_cap_title),
+                            message = stringResource(R.string.app_rule_ttl_cap_msg, globalDurationMinutes),
                             containerColor = semantic.warningContainer,
                             contentColor = semantic.onWarningContainer,
                         )
@@ -596,14 +620,14 @@ private fun AppRuleScreen(
 
             TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
                 SectionLabel(
-                    title = "队列优先级",
-                    subtitle = "多条胶囊同时到达时影响排队与抢占权重",
+                    title = stringResource(R.string.app_rule_priority_title),
+                    subtitle = stringResource(R.string.app_rule_priority_subtitle),
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 val priorityOptions = listOf(
-                    -1 to "低",
-                    0 to "普通",
-                    1 to "高",
+                    -1 to stringResource(R.string.app_rule_priority_low),
+                    0 to stringResource(R.string.app_rule_priority_normal),
+                    1 to stringResource(R.string.app_rule_priority_high),
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     priorityOptions.forEachIndexed { index, (value, label) ->
@@ -623,6 +647,7 @@ private fun AppRuleScreen(
                             Text(
                                 text = label,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -632,12 +657,12 @@ private fun AppRuleScreen(
 
             TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
                 SectionLabel(
-                    title = "正文最大长度",
-                    subtitle = "控制截断后展示在胶囊正文中的最大字符数",
+                    title = stringResource(R.string.app_rule_max_body_title),
+                    subtitle = stringResource(R.string.app_rule_max_body_subtitle),
                     trailing = {
                         RollingStatusBadge(
                             number = maxBodyChars,
-                            suffix = " 字",
+                            suffix = stringResource(R.string.common_chars_short, 0).removePrefix("0"),
                             tone = if (maxBodyChars == AppRule.DEFAULT_MAX_BODY_CHARS) {
                                 StatusTone.NEUTRAL
                             } else {
@@ -665,7 +690,7 @@ private fun AppRuleScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Remove,
-                            contentDescription = "减少正文最大长度",
+                            contentDescription = stringResource(R.string.app_rule_max_body_dec_desc),
                         )
                     }
                     Slider(
@@ -691,7 +716,7 @@ private fun AppRuleScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
-                            contentDescription = "增加正文最大长度",
+                            contentDescription = stringResource(R.string.app_rule_max_body_inc_desc),
                         )
                     }
                 }
@@ -719,26 +744,33 @@ private fun AppRuleScreen(
                             } else {
                                 null
                             },
-                            label = { Text("$preset 字") },
+                            label = { Text(stringResource(R.string.common_chars_short, preset)) },
                         )
                     }
                 }
             }
 
             TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
-                SectionLabel(
-                    title = "正文隐私",
-                    subtitle = if (contentMode == AppRule.CONTENT_INHERIT) {
-                        "当前跟随全局「白名单显示正文」（${if (globalShowWhitelistContent) "显示正文" else "隐藏正文"}）"
+                val inheritStateLabel = stringResource(
+                    if (globalShowWhitelistContent) {
+                        R.string.app_rule_privacy_show_state
                     } else {
-                        "已为该应用单独指定锁屏与胶囊正文可见性"
+                        R.string.app_rule_privacy_hide_state
+                    },
+                )
+                SectionLabel(
+                    title = stringResource(R.string.app_rule_privacy_title),
+                    subtitle = if (contentMode == AppRule.CONTENT_INHERIT) {
+                        stringResource(R.string.app_rule_privacy_inherit_summary, inheritStateLabel)
+                    } else {
+                        stringResource(R.string.app_rule_privacy_custom_summary)
                     },
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 val contentModes = listOf(
-                    AppRule.CONTENT_INHERIT to "跟随全局",
-                    AppRule.CONTENT_SHOW to "始终显示",
-                    AppRule.CONTENT_HIDE to "始终隐藏",
+                    AppRule.CONTENT_INHERIT to stringResource(R.string.app_rule_privacy_inherit),
+                    AppRule.CONTENT_SHOW to stringResource(R.string.app_rule_privacy_show),
+                    AppRule.CONTENT_HIDE to stringResource(R.string.app_rule_privacy_hide),
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     contentModes.forEachIndexed { index, (mode, label) ->
@@ -758,6 +790,7 @@ private fun AppRuleScreen(
                             Text(
                                 text = label,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -768,18 +801,20 @@ private fun AppRuleScreen(
                     color = scheme.outlineVariant.copy(alpha = 0.5f),
                 )
                 SettingSwitchRow(
-                    title = "仅在识别到验证码时展示",
-                    summary = "开启后，该应用的普通通知不会弹出胶囊（仍可匹配验证链接）",
+                    title = stringResource(R.string.app_rule_otp_only_title),
+                    summary = stringResource(R.string.app_rule_otp_only_summary),
                     checked = otpOnly,
                     onCheckedChange = { otpOnly = it },
                 )
                 SettingSwitchRow(
-                    title = "写入本地通知历史",
-                    summary = if (globalHistoryEnabled) {
-                        "关闭后，此应用的新通知不会记录到本地历史数据库"
-                    } else {
-                        "全局「记录新通知」当前已暂停，暂不会写入历史数据库"
-                    },
+                    title = stringResource(R.string.app_rule_record_history_title),
+                    summary = stringResource(
+                        if (globalHistoryEnabled) {
+                            R.string.app_rule_record_history_on
+                        } else {
+                            R.string.app_rule_record_history_off
+                        },
+                    ),
                     checked = recordHistory,
                     onCheckedChange = { recordHistory = it },
                 )
@@ -787,8 +822,8 @@ private fun AppRuleScreen(
 
             TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
                 SectionLabel(
-                    title = "关键词过滤",
-                    subtitle = "支持英文逗号、中文逗号或换行分隔；大小写不敏感",
+                    title = stringResource(R.string.app_rule_keywords_title),
+                    subtitle = stringResource(R.string.app_rule_keywords_subtitle),
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
@@ -809,7 +844,7 @@ private fun AppRuleScreen(
                             tint = scheme.primary,
                         )
                         Text(
-                            text = "关键词过滤先于验证码解析生效（排除关键词优先于包含关键词）。若通知正文命中排除关键词，即使包含验证码也会被跳过。",
+                            text = stringResource(R.string.app_rule_keywords_info),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -819,9 +854,9 @@ private fun AppRuleScreen(
                     value = includeKeywords,
                     onValueChange = { includeKeywords = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("包含关键词") },
-                    placeholder = { Text("留空表示不限制，例如：验证码, 登录") },
-                    supportingText = { Text("填写后，仅包含任意关键词的通知才会继续处理") },
+                    label = { Text(stringResource(R.string.app_rule_include_label)) },
+                    placeholder = { Text(stringResource(R.string.app_rule_include_hint)) },
+                    supportingText = { Text(stringResource(R.string.app_rule_include_support)) },
                     minLines = 2,
                     maxLines = 4,
                     shape = RoundedCornerShape(16.dp),
@@ -830,7 +865,7 @@ private fun AppRuleScreen(
                             IconButton(onClick = { includeKeywords = "" }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Clear,
-                                    contentDescription = "清空包含关键词",
+                                    contentDescription = stringResource(R.string.app_rule_include_clear_desc),
                                 )
                             }
                         }
@@ -841,9 +876,9 @@ private fun AppRuleScreen(
                     value = excludeKeywords,
                     onValueChange = { excludeKeywords = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("排除关键词") },
-                    placeholder = { Text("例如：广告, 促销, 营销") },
-                    supportingText = { Text("命中任意排除关键词将直接拦截，优先于包含规则与验证码解析") },
+                    label = { Text(stringResource(R.string.app_rule_exclude_label)) },
+                    placeholder = { Text(stringResource(R.string.app_rule_exclude_hint)) },
+                    supportingText = { Text(stringResource(R.string.app_rule_exclude_support)) },
                     minLines = 2,
                     maxLines = 4,
                     shape = RoundedCornerShape(16.dp),
@@ -852,7 +887,7 @@ private fun AppRuleScreen(
                             IconButton(onClick = { excludeKeywords = "" }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Clear,
-                                    contentDescription = "清空排除关键词",
+                                    contentDescription = stringResource(R.string.app_rule_exclude_clear_desc),
                                 )
                             }
                         }
@@ -873,10 +908,10 @@ private fun AppRuleScreen(
 
     if (showDiscardDialog) {
         ConfirmAlertDialog(
-            title = "放弃未保存的规则修改？",
-            message = "当前修改尚未保存，返回将丢失这些规则调整。",
-            confirmLabel = "放弃并返回",
-            dismissLabel = "继续编辑",
+            title = stringResource(R.string.app_rule_discard_title),
+            message = stringResource(R.string.app_rule_discard_msg),
+            confirmLabel = stringResource(R.string.app_rule_discard_confirm),
+            dismissLabel = stringResource(R.string.app_rule_discard_cancel),
             isDestructive = true,
             onConfirm = {
                 showDiscardDialog = false
@@ -888,10 +923,10 @@ private fun AppRuleScreen(
 
     if (showResetDialog) {
         ConfirmAlertDialog(
-            title = "恢复继承全局设置？",
-            message = "将清除「$displayName」的所有自定义规则与仅验证码限制，恢复为继承全局设置。",
-            confirmLabel = "恢复默认",
-            dismissLabel = "取消",
+            title = stringResource(R.string.app_rule_reset_dialog_title),
+            message = stringResource(R.string.app_rule_reset_dialog_msg, displayName),
+            confirmLabel = stringResource(R.string.app_rule_reset_confirm),
+            dismissLabel = stringResource(R.string.common_cancel),
             isDestructive = true,
             onConfirm = {
                 showResetDialog = false

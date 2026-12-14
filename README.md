@@ -5,12 +5,14 @@
 <h1 align="center">流体胶囊 · FluidCapsule</h1>
 
 <p align="center">
-  <strong>把验证码、重要消息和实时进度，变成一眼看清、点一下就能用的系统原生实时胶囊。</strong><br>
-  <strong>Turn important Android notifications into interactive live capsules across ColorOS, Pixel, and Samsung One UI.</strong>
+  <strong>把验证码、下载进度、重要消息与实时提醒，变成一眼看清、点一下就能用的系统原生实时胶囊。</strong><br>
+  <strong>Turn OTPs, live downloads, important messages, and alerts into native live capsules — in English, 简体中文, and Русский.</strong>
 </p>
 
 <p align="center">
   <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Android-16%2B%20%7C%20API%2036%2B-2952FF?style=for-the-badge&logo=android&logoColor=white" alt="Android 16+"></a>
+  <img src="https://img.shields.io/badge/Release-v1.7.0-0A9188?style=for-the-badge" alt="v1.7.0">
+  <img src="https://img.shields.io/badge/Languages-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20RU-5B4CFF?style=for-the-badge" alt="EN / ZH / RU">
   <a href="https://github.com/Venompool888/FluidCapsule/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Venompool888/FluidCapsule/.github/workflows/android.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Venompool888/FluidCapsule?style=for-the-badge&color=0A9188" alt="MIT License"></a>
   <a href="docs/PRIVACY.md"><img src="https://img.shields.io/badge/Privacy-Local%20First-FF7849?style=for-the-badge" alt="Local First"></a>
@@ -44,15 +46,19 @@ Instead of pulling down the shade for every OTP, chat ping, or delivery update, 
 - **直回、智能回复与清理**：来源支持 Android `RemoteInput` 时可直接在胶囊内发送回复、一键发智能回复或标为已读；没有原生回复按钮时提供「打开回复」，点「关闭」还会一并清理原通知栏条目。
 - **8 槽位优先级排队**：内存保留最多 8 个待展示胶囊，新消息可即时抢占，处理完或超时后自动恢复上一条有效胶囊。
 
-### 3. 实时进度与常见适配 · Live Progress & App Polish
-- **进度条接管**：将 LocalSend 文件传输与美团订单动态转换为带进度的实时胶囊，并过滤可识别的美团推广通知。
-- **Speedtest 一行读完**：把测速结束卡片整理成干净的单行下载 / 上传速率摘要。
+### 3. 下载进度灵动岛与实时适配 · Live Downloads & App Polish
+- **下载进度挖孔灵动岛（Google Drive · 浏览器 · 系统下载）**：在亮屏解锁状态下于前摄挖孔区域呈现渐变进度圆环（默认支持 120Hz 高刷物理弹簧动效），智能接管 Google Drive `Int.MAX_VALUE` 不确定进度与浏览器/下载器的字节进度和剩余时间，支持点按圆环在 **百分比（%）/ 已下载体积（MB/GB）** 间瞬切并在完成后自动变形收尾（✓）。
+- **常见应用实时进度与聚合**：将 LocalSend 文件传输与美团订单动态转换为带进度的实时胶囊（并过滤可识别的美团推广通知），同时把 Speedtest 测速卡片整理成干净摘要。
 
-### 4. 跨设备短信云同步 · Cross-Device SMS Sync
+### 4. 完整三语国际化 · Trilingual Localization (EN / 简体中文 / Русский)
+- **默认自动跟随系统语言**：通过 Android per-app language (`LocaleConfig` / `LocaleManager`) 支持英语、简体中文与俄语完整本地化（涵盖界面、Live Updates 通知、灵动岛、规则沙盒、云同步与相对时间/斯拉夫复数语法），并可在「设置」一键切换语言或切回「跟随系统」。
+- **三语智能解析引擎**：同时支持英文、简繁中文与西里尔俄文通知中的验证码提取、验证链接识别、下载/上传/字节单位（含 `Б`/`КБ`/`МБ`/`ГБ`）与剩余时间解析。
+
+### 5. 跨设备短信云同步 · Cross-Device SMS Sync
 - **备用机收码主力机用**：配合另一部安装 [胶囊短信 (Capsule SMS)](https://github.com/Venompool888/CapsuleSMS) 的手机，通过自建加密中继服务器，将对方收到的短信秒级推送到主力机的流体胶囊里（支持注册码/账号密码登录、设备级路由开关、端到端加密与单应用规则过滤）。
 
-### 5. 历史记录、规则与极客能力 · History, Rules & Power Tools
-- **Material 3 全新界面**：采用 Jetpack Compose Material 3 与动态取色，支持浅色 / 深色 / 跟随系统外观。
+### 6. 历史记录、规则与极客能力 · History, Rules & Power Tools
+- **Material 3 全新界面与物理动效**：采用 Jetpack Compose Material 3 与动态取色，支持浅色 / 深色 / 跟随系统外观，内置弹性微交互与滚轮数字动画。
 - **可控的本地通知历史**：支持按天、月、年或永久保留历史记录，可按时间线或按应用计数分组浏览；随时导出/导入完整 JSON 备份（合并去重、不覆盖旧数据，见 [备份说明](docs/HISTORY_BACKUP.md)）。
 - **热更新签名规则包**：可按需通过固定官方 GitHub 规则源检查并手动更新已签名的验证码/链接识别规则，也可在「规则」页随时关闭检查。
 - **ADB CLI 与明确保活**：支持通过 ADB 脚本一键配置全部开关与单应用规则（见 [CLI 文档](docs/CLI.md)），并提供显式的前台服务与无障碍保活开关。
@@ -67,7 +73,7 @@ FluidCapsule 1.x 有意将 `minSdk` 设为 **36（Android 16+）**，依托原�
 | --- | --- | --- | --- |
 | **OPPO / ColorOS** | CPH2797 | Android 16 (`CPH2797_16.0.9.400(EX01)`) | [ColorOS 说明](docs/COLOROS.md) |
 | **Google Pixel** | Pixel 11 Pro XL | Android 17 / API 37 | [Pixel 说明](docs/PIXEL.md) |
-| **Samsung One UI** | SM-S948B | One UI 9 / Android 17 (兼容 One UI 7/8/9 Brief Pop-up 与 Now Bar) | [Samsung 说明](docs/SAMSUNG.md) |
+| **Samsung One UI** | SM-S948B | Android 17 / One UI 9 (`90000`, Promoted Live Updates & Now Bar · v1.7.0 真机全项验证) | [Samsung 说明](docs/SAMSUNG.md) |
 
 > [!NOTE]
 > 请确保在系统设置中授予 FluidCapsule **通知读取**、**发送通知** 以及系统允许的 **实时通知提升（Promoted / Live Notifications）** 权限。
@@ -99,7 +105,7 @@ FluidCapsule 1.x 有意将 `minSdk` 设为 **36（Android 16+）**，依托原�
 ## 快速上手 / Initial Setup
 
 1. 安装并打开流体胶囊。
-2. 按首页引导授予 **通知读取** 与 **发送通知** 权限。
+2. 按首页引导授予 **通知读取** 与 **发送通知** 权限；Android 15+ 若「受限敏感通知权限」未开启（系统设置本身无开关），可在 **设置 → 权限与后台保活 → 受限敏感通知权限** 中使用 **Shizuku 本机一键授权（无电脑）** 或 **一键复制 ADB 命令（有电脑）** 完成一次授权。
 3. 在系统的 **实时通知 / 流体云** 设置中允许流体胶囊使用实时通知提升（三星 One UI 若需在状态栏左上角常驻胶囊，参见 [Samsung 说明](docs/SAMSUNG.md)）。
 4. 在「应用与规则」里勾选你需要接管的通知来源。
 5. （可选）按需开启「验证码一键复制胶囊弹窗」以及前台 / 无障碍保活；也可用 [ADB CLI](docs/CLI.md) 一键脚本配置。
@@ -146,7 +152,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### 覆盖升级提示 / In-Place Upgrade
-从 [Releases](https://github.com/Venompool888/FluidCapsule/releases) 下载正式签名 APK 直接覆盖安装即可保留全部设置与通知历史（**不要卸载**）。Debug 包与正式版签名密钥不同，无法直接互相覆盖。
+从 [Releases](https://github.com/Venompool888/FluidCapsule/releases) 下载正式签名 APK 与 `SHA256SUMS.txt` 校验文件，校验通过后直接 `adb install -r` 或系统安装器覆盖升级即可完整保留白名单、单应用规则、历史记录、授权与短信云同步连接（**不要卸载旧版**）。Debug 包与正式版签名密钥不同，无法直接互相覆盖。
 
 ---
 
@@ -155,8 +161,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - **回复边界**：只有来源通知本身提供有效的 `RemoteInput` 操作时才能直接回复；FluidCapsule 不会也不可能伪造其他应用的私有发信接口。
 - **交互细节**：点击智能回复会直接发出；手动输入回复仍需点击发送按钮。可选无障碍服务仅用于保活与贴顶弹窗展示，不读取屏幕内容。
 - **质量门槛**：
-  - 本地 JVM 单元测试：**192 项**（32 个测试套件）+ Android Lint 零警告。
-  - 真机仪器测试覆盖 OPPO CPH2797 与 Pixel 通知构造/历史导出验证。
+  - 本地 JVM 单元测试：**222 项**（38 个测试套件）+ Android Lint（已恢复严格 `SetTextI18n` 检查）零错误。
+  - 真机验证覆盖 **Samsung SM-S948B (Android 17 / One UI 9)** 覆盖升级、EN/ZH/RU 与跟随系统语言、Promoted Live Updates、验证码与下载进度 120Hz 挖孔灵动岛及云同步保活；另有 OPPO CPH2797 与 Pixel 仪器测试覆盖。
   - GitHub Actions 每次推送 `main` 或发起 PR 自动执行单元测试、Debug 构建与 Lint 检查。
 
 ---

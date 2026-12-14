@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
+import io.github.venompool888.fluidcapsule.settings.activeLocale
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -17,12 +20,26 @@ data class SyncDevice(val id: String, val name: String, val platform: String, va
     /** Whether this device can send SMS here; receive-only devices are dropped from routes by the server. */
     val canSend: Boolean get() = platform != RECEIVE_ONLY_PLATFORM
 
-    /** A readable platform, e.g. "胶囊短信 · Android 17" for Capsule SMS's "android-17". */
-    val platformLabel: String get() = when {
-        platform.isBlank() -> "未知平台"
-        platform.startsWith("android-") -> platform.removePrefix("android-").trim()
-            .let { if (it.isEmpty()) "胶囊短信 · Android" else "胶囊短信 · Android $it" }
-        else -> platform
+    /** A readable platform, e.g. "Capsule SMS · Android 17" for Capsule SMS's "android-17". */
+    val platformLabel: String
+        get() = platformLabel(Locale.ENGLISH)
+
+    fun platformLabel(locale: Locale = Locale.ENGLISH): String {
+        val bucket = locale.appLocaleBucket()
+        val prefix = when (bucket) {
+            AppLocaleBucket.ZH -> "胶囊短信 · Android"
+            AppLocaleBucket.RU, AppLocaleBucket.EN -> "Capsule SMS · Android"
+        }
+        return when {
+            platform.isBlank() -> when (bucket) {
+                AppLocaleBucket.ZH -> "未知平台"
+                AppLocaleBucket.RU -> "Неизвестная платформа"
+                AppLocaleBucket.EN -> "Unknown platform"
+            }
+            platform.startsWith("android-") -> platform.removePrefix("android-").trim()
+                .let { if (it.isEmpty()) prefix else "$prefix $it" }
+            else -> platform
+        }
     }
 }
 data class SyncDeviceState(val currentDeviceId: String, val account: String, val devices: List<SyncDevice>, val receiveFrom: Set<String>)
@@ -57,8 +74,18 @@ internal fun isTransientDecryptFailure(error: Throwable): Boolean =
         error is java.security.ProviderException || error is java.io.IOException
 
 /** org.json error messages quote the input, which after decryption is SMS text. */
-internal fun decryptFailureReason(error: Throwable): String =
-    if (error is JSONException) "内容格式无效" else error.message ?: error.javaClass.simpleName
+internal fun decryptFailureReason(
+    error: Throwable,
+    locale: Locale = Locale.ENGLISH,
+): String = if (error is JSONException) {
+    when (locale.appLocaleBucket()) {
+        AppLocaleBucket.ZH -> "内容格式无效"
+        AppLocaleBucket.RU -> "Неверный формат содержимого"
+        AppLocaleBucket.EN -> "Invalid content format"
+    }
+} else {
+    error.message ?: error.javaClass.simpleName
+}
 
 /** Reports a skipped message both to the current attempt and to the persistent skip record. */
 internal fun skipReporter(recordSkipped: (String) -> Unit, reportMessageError: (String) -> Unit): (String) -> Unit =
@@ -70,59 +97,95 @@ object SyncEngine {
 
     fun connect(context: Context, credentials: SyncCredentials): SyncDeviceState {
         val config = SyncConfig(context)
+        val locale = context.activeLocale()
+        val bucket = locale.appLocaleBucket()
         return runSyncAttempt(config::recordError) {
-            check(!config.isConnected) { "请先断开当前连接" }
-            val server = SyncApi.normalizeServer(credentials.server)
+            check(!config.isConnected) {
+                when (bucket) {
+                    AppLocaleBucket.ZH -> "请先断开当前连接"
+                    AppLocaleBucket.RU -> "Сначала отключите текущее соединение"
+                    AppLocaleBucket.EN -> "Disconnect the active connection first"
+                }
+            }
+            val server = SyncApi.normalizeServer(credentials.server, locale = locale)
             val body = JSONObject().put("deviceName", "FluidCapsule · ${Build.MODEL}")
                 .put("platform", RECEIVE_ONLY_PLATFORM).put("publicKey", SyncCrypto.publicKeyBase64())
             if (credentials.code.isNotBlank()) {
                 body.put("enrollmentCode", credentials.code.trim().uppercase(Locale.ROOT))
             } else {
-                require(credentials.username.isNotBlank() && credentials.password.isNotEmpty()) { "请输入账号和密码" }
+                require(credentials.username.isNotBlank() && credentials.password.isNotEmpty()) {
+                    when (bucket) {
+                        AppLocaleBucket.ZH -> "请输入账号和密码"
+                        AppLocaleBucket.RU -> "Введите логин и пароль"
+                        AppLocaleBucket.EN -> "Enter username and password"
+                    }
+                }
                 body.put("username", credentials.username.trim()).put("password", credentials.password)
             }
             val response = SyncApi.forConnect(context, server).post("/api/v1/connect", body)
-            require(response.getString("deviceId").isNotBlank() && response.getString("deviceToken").isNotBlank()) { "服务器返回的设备凭据为空" }
+            require(response.getString("deviceId").isNotBlank() && response.getString("deviceToken").isNotBlank()) {
+                when (bucket) {
+                    AppLocaleBucket.ZH -> "服务器返回的设备凭据为空"
+                    AppLocaleBucket.RU -> "Сервер вернул пустые учётные данные устройства"
+                    AppLocaleBucket.EN -> "Server returned empty device credentials"
+                }
+            }
             config.storeConnection(server, response)
             SyncRealtimeService.update(context)
-            fetchDeviceState(config, connectedApi(context, config))
+            fetchDeviceState(config, connectedApi(context, config), locale)
         }
     }
 
     fun getDeviceState(context: Context): SyncDeviceState {
         val config = SyncConfig(context)
+        val locale = context.activeLocale()
         return runSyncAttempt(config::recordError, clearErrorOnSuccess = false) {
             SyncRealtimeService.update(context)
-            fetchDeviceState(config, connectedApi(context, config))
+            fetchDeviceState(config, connectedApi(context, config), locale)
         }
     }
 
     fun saveRoutes(context: Context, updateReceiveFrom: (SyncDeviceState) -> Set<String>): SyncDeviceState {
         val config = SyncConfig(context)
+        val locale = context.activeLocale()
         return runSyncAttempt(config::recordError, clearErrorOnSuccess = false) {
             val api = connectedApi(context, config)
-            val receiveFrom = updateReceiveFrom(fetchDeviceState(config, api))
+            val receiveFrom = updateReceiveFrom(fetchDeviceState(config, api, locale))
             val json = api.put("/api/v1/sync-routes", JSONObject()
                 .put("pushTo", JSONArray()).put("receiveFrom", JSONArray(receiveFrom.toList())))
-            cacheDeviceState(config, json).also { SyncRealtimeService.update(context) }
+            cacheDeviceState(config, json, locale).also { SyncRealtimeService.update(context) }
         }
     }
 
-    private fun fetchDeviceState(config: SyncConfig, api: SyncApi): SyncDeviceState =
-        cacheDeviceState(config, api.get("/api/v1/devices"))
+    private fun fetchDeviceState(
+        config: SyncConfig,
+        api: SyncApi,
+        locale: Locale = Locale.ENGLISH,
+    ): SyncDeviceState = cacheDeviceState(config, api.get("/api/v1/devices"), locale)
 
-    private fun cacheDeviceState(config: SyncConfig, json: JSONObject): SyncDeviceState {
-        val state = parseState(json)
-        require(state.currentDeviceId == config.deviceId) { "服务器返回的设备身份不一致" }
+    private fun cacheDeviceState(
+        config: SyncConfig,
+        json: JSONObject,
+        locale: Locale = Locale.ENGLISH,
+    ): SyncDeviceState {
+        val state = parseState(json, locale)
+        require(state.currentDeviceId == config.deviceId) {
+            when (locale.appLocaleBucket()) {
+                AppLocaleBucket.ZH -> "服务器返回的设备身份不一致"
+                AppLocaleBucket.RU -> "Сервер вернул несовпадающий ID устройства"
+                AppLocaleBucket.EN -> "Server returned mismatched device ID"
+            }
+        }
         config.storeState(json, state)
         return state
     }
 
     fun pull(context: Context): Int {
         val config = SyncConfig(context)
+        val locale = context.activeLocale()
         return try {
             runSyncAttempt(config::recordError) { reportMessageError ->
-                pullMessages(context, config, connectedApi(context, config),
+                pullMessages(context, config, connectedApi(context, config), locale,
                     skipReporter({ config.recordSkipped(it) }, reportMessageError))
             }.also { Log.d(SYNC_LOG_TAG, "pull success published=$it") }
         } catch (error: Exception) {
@@ -133,9 +196,14 @@ object SyncEngine {
     }
 
     private fun pullMessages(
-        context: Context, config: SyncConfig, api: SyncApi, reportMessageError: (String) -> Unit,
+        context: Context,
+        config: SyncConfig,
+        api: SyncApi,
+        locale: Locale,
+        reportMessageError: (String) -> Unit,
     ): Int {
-        val state = fetchDeviceState(config, api)
+        val bucket = locale.appLocaleBucket()
+        val state = fetchDeviceState(config, api, locale)
         val messages = api.get("/api/v1/messages?after=0").optJSONArray("messages") ?: return 0
         val sources = state.devices.associateBy { it.id }
         val processed = config.processedIds()
@@ -145,16 +213,28 @@ object SyncEngine {
             val deliveryId = message.getLong("deliveryId")
             val eventId = message.getString("eventId")
             if (eventId !in processed) {
-                val payload = decryptMessage(config, sources, message, reportMessageError)
+                val payload = decryptMessage(config, sources, message, locale, reportMessageError)
                 if (payload != null) {
                     val source = sources.getValue(message.getString("sourceDeviceId"))
                     try {
                         if (SyncedSmsPublisher.publish(context, eventId, source.name, payload)) published++
                     } catch (error: JSONException) {
                         // org.json error messages quote the input, which is SMS text.
-                        reportMessageError("消息 $eventId 内容无效：格式错误")
+                        reportMessageError(
+                            when (bucket) {
+                                AppLocaleBucket.ZH -> "消息 $eventId 内容无效：格式错误"
+                                AppLocaleBucket.RU -> "Сообщение $eventId повреждено: неверный формат"
+                                AppLocaleBucket.EN -> "Message $eventId invalid: malformed JSON"
+                            },
+                        )
                     } catch (error: IllegalArgumentException) {
-                        reportMessageError("消息 $eventId 内容无效：${error.message}")
+                        reportMessageError(
+                            when (bucket) {
+                                AppLocaleBucket.ZH -> "消息 $eventId 内容无效：${error.message}"
+                                AppLocaleBucket.RU -> "Сообщение $eventId некорректно: ${error.message}"
+                                AppLocaleBucket.EN -> "Message $eventId invalid: ${error.message}"
+                            },
+                        )
                     }
                 }
                 config.rememberProcessed(processed, eventId)
@@ -164,17 +244,47 @@ object SyncEngine {
         return published
     }
 
-    private fun decryptMessage(config: SyncConfig, sources: Map<String, SyncDevice>, message: JSONObject,
-        reportMessageError: (String) -> Unit): JSONObject? = try {
-        val source = sources[message.getString("sourceDeviceId")]
-        if (source == null || source.publicKey.isBlank()) throw SecurityException("找不到发送设备的公钥")
-        SyncCrypto.decrypt(message.getString("eventId"), config.deviceId, source.publicKey, message.getJSONObject("envelope"))
-    } catch (error: Exception) {
-        // A local keystore hiccup is retried; it says nothing about the envelope.
-        if (isTransientDecryptFailure(error)) throw error
-        // A poisoned envelope must not block the queue. Keep its diagnostic after acknowledging it.
-        reportMessageError("消息 ${message.optString("eventId")} 解密失败：${decryptFailureReason(error)}")
-        null
+    private fun decryptMessage(
+        config: SyncConfig,
+        sources: Map<String, SyncDevice>,
+        message: JSONObject,
+        locale: Locale,
+        reportMessageError: (String) -> Unit,
+    ): JSONObject? {
+        val bucket = locale.appLocaleBucket()
+        return try {
+            val source = sources[message.getString("sourceDeviceId")]
+            if (source == null || source.publicKey.isBlank()) {
+                throw SecurityException(
+                    when (bucket) {
+                        AppLocaleBucket.ZH -> "找不到发送设备的公钥"
+                        AppLocaleBucket.RU -> "Открытый ключ отправителя не найден"
+                        AppLocaleBucket.EN -> "Sender device public key not found"
+                    },
+                )
+            }
+            SyncCrypto.decrypt(
+                message.getString("eventId"),
+                config.deviceId,
+                source.publicKey,
+                message.getJSONObject("envelope"),
+                locale,
+            )
+        } catch (error: Exception) {
+            // A local keystore hiccup is retried; it says nothing about the envelope.
+            if (isTransientDecryptFailure(error)) throw error
+            // A poisoned envelope must not block the queue. Keep its diagnostic after acknowledging it.
+            val reason = decryptFailureReason(error, locale)
+            val eventId = message.optString("eventId")
+            reportMessageError(
+                when (bucket) {
+                    AppLocaleBucket.ZH -> "消息 $eventId 解密失败：$reason"
+                    AppLocaleBucket.RU -> "Не удалось расшифровать $eventId: $reason"
+                    AppLocaleBucket.EN -> "Failed to decrypt $eventId: $reason"
+                },
+            )
+            null
+        }
     }
 
     private fun acknowledge(api: SyncApi, deliveryId: Long) {
@@ -196,7 +306,8 @@ object SyncEngine {
 
     fun status(context: Context): JSONObject {
         val config = SyncConfig(context)
-        val state = config.cachedState.takeIf { it.isNotBlank() }?.let { parseState(JSONObject(it)) }
+        val locale = context.activeLocale()
+        val state = config.cachedState.takeIf { it.isNotBlank() }?.let { parseState(JSONObject(it), locale) }
         val receiveFrom = state?.receiveFrom ?: config.receiveFrom
         val names = receiveFrom.map { id -> state?.devices?.find { it.id == id }?.name ?: id }
         val connected = config.isConnected
@@ -207,18 +318,29 @@ object SyncEngine {
             .put("lastSkipped", config.lastSkipped).put("lastSkippedAt", config.lastSkippedAt)
     }
 
-    fun parseState(json: JSONObject): SyncDeviceState {
+    fun parseState(json: JSONObject, locale: Locale = Locale.ENGLISH): SyncDeviceState {
+        val unnamed = when (locale.appLocaleBucket()) {
+            AppLocaleBucket.ZH -> "未命名设备"
+            AppLocaleBucket.RU -> "Без названия"
+            AppLocaleBucket.EN -> "Unnamed Device"
+        }
         val devices = json.getJSONArray("devices")
         val receiveFrom = json.optJSONArray("receiveFrom") ?: JSONArray()
         return SyncDeviceState(json.getString("currentDeviceId"), json.optString("account"),
             (0 until devices.length()).map { index -> devices.getJSONObject(index).let {
-                SyncDevice(it.getString("id"), it.optString("name", "未命名设备"), it.optString("platform"),
+                SyncDevice(it.getString("id"), it.optString("name", unnamed), it.optString("platform"),
                     it.optString("publicKey"), it.optLong("lastSeenAt"))
             } }, (0 until receiveFrom.length()).mapTo(linkedSetOf()) { receiveFrom.getString(it) })
     }
 
     private fun connectedApi(context: Context, config: SyncConfig): SyncApi {
-        check(config.isConnected) { "尚未连接短信云同步" }
+        check(config.isConnected) {
+            when (context.activeLocale().appLocaleBucket()) {
+                AppLocaleBucket.ZH -> "尚未连接短信云同步"
+                AppLocaleBucket.RU -> "Облачная синхронизация SMS не подключена"
+                AppLocaleBucket.EN -> "Cloud SMS Sync is not connected"
+            }
+        }
         return SyncApi.forConfig(context, config)
     }
 }

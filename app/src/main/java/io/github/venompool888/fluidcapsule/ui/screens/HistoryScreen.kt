@@ -86,19 +86,25 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.history.HistoryTransferAction
 import io.github.venompool888.fluidcapsule.history.HistoryTransferState
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryAppGroup
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryEntry
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
 import io.github.venompool888.fluidcapsule.settings.AppRuleActivity
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit
+import io.github.venompool888.fluidcapsule.settings.activeLocale
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import io.github.venompool888.fluidcapsule.ui.components.AppIconBadge
 import io.github.venompool888.fluidcapsule.ui.components.ConfirmAlertDialog
 import io.github.venompool888.fluidcapsule.ui.components.RelativeTimeFormatter
@@ -107,6 +113,7 @@ import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.components.splitFormattedAroundNumber
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
 import io.github.venompool888.fluidcapsule.ui.motion.performConfirmHaptic
@@ -148,6 +155,7 @@ fun HistoryScreen(
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val busyRetryMessage = stringResource(R.string.history_busy_retry)
 
     var showManageSheet by remember { mutableStateOf(false) }
     var selectedEntry by remember { mutableStateOf<NotificationHistoryEntry?>(null) }
@@ -196,15 +204,32 @@ fun HistoryScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "本地通知历史",
+                            text = stringResource(R.string.history_top_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
+                        val recordingLabel = stringResource(
+                            if (historyState.recordingEnabled) {
+                                R.string.history_state_recording
+                            } else {
+                                R.string.history_state_paused
+                            },
+                        )
+                        val totalCountInt = historyState.totalCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                        val (totalPrefix, totalSuffix) = splitFormattedAroundNumber(
+                            pluralStringResource(
+                                R.plurals.history_total_records,
+                                totalCountInt,
+                                recordingLabel,
+                                totalCountInt,
+                            ),
+                            totalCountInt.toLong(),
+                        )
                         RollingNumberText(
-                            number = historyState.totalCount,
-                            prefix = "${if (historyState.recordingEnabled) "● 正在记录" else "○ 记录已暂停"} · 共 ",
-                            suffix = " 条",
+                            number = totalCountInt.toLong(),
+                            prefix = totalPrefix,
+                            suffix = totalSuffix,
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -213,6 +238,13 @@ fun HistoryScreen(
                     }
                     val headerView = LocalView.current
                     val manageInteraction = remember { MutableInteractionSource() }
+                    val blurToggleDesc = stringResource(
+                        if (historyState.privacyBlurEnabled) {
+                            R.string.history_privacy_disable_desc
+                        } else {
+                            R.string.history_privacy_enable_desc
+                        },
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -223,12 +255,18 @@ fun HistoryScreen(
                                 onTogglePrivacyBlur()
                             },
                             modifier = Modifier.semantics {
-                                contentDescription = if (historyState.privacyBlurEnabled) "关闭隐私模糊" else "开启隐私模糊"
+                                contentDescription = blurToggleDesc
                             },
                         ) {
                             Icon(
                                 imageVector = if (historyState.privacyBlurEnabled) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                contentDescription = if (historyState.privacyBlurEnabled) "隐私模糊已开启" else "隐私模糊已关闭",
+                                contentDescription = stringResource(
+                                    if (historyState.privacyBlurEnabled) {
+                                        R.string.history_privacy_on_desc
+                                    } else {
+                                        R.string.history_privacy_off_desc
+                                    },
+                                ),
                                 tint = if (historyState.privacyBlurEnabled) scheme.primary else scheme.onSurfaceVariant,
                             )
                         }
@@ -246,7 +284,12 @@ fun HistoryScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("管理与备份", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = stringResource(R.string.history_manage_btn),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
@@ -259,14 +302,23 @@ fun HistoryScreen(
                 onValueChange = onSearchQueryChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("搜索应用、标题或通知正文") },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.history_search_hint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 leadingIcon = {
                     Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
                 },
                 trailingIcon = {
                     if (historyState.searchQuery.isNotEmpty()) {
                         IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(imageVector = Icons.Rounded.Clear, contentDescription = "清除搜索")
+                            Icon(
+                                imageVector = Icons.Rounded.Clear,
+                                contentDescription = stringResource(R.string.apps_clear_search_desc),
+                            )
                         }
                     }
                 },
@@ -295,14 +347,16 @@ fun HistoryScreen(
                                 if (showAppCount) {
                                     RollingNumberText(
                                         number = historyState.appGroups.size,
-                                        prefix = "按软件(",
-                                        suffix = ")",
+                                        prefix = stringResource(R.string.history_sort_apps_prefix),
+                                        suffix = stringResource(R.string.history_sort_apps_suffix),
                                         maxLines = 1,
                                     )
                                 } else {
                                     Text(
-                                        text = if (mode == HistorySortMode.APP_COUNT) "按软件" else mode.label,
+                                        text = stringResource(mode.labelRes),
                                         maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             },
@@ -323,7 +377,13 @@ fun HistoryScreen(
                                 filterView.performTickHaptic()
                                 onDecisionFilterChange(filter)
                             },
-                            label = { Text(filter.label) },
+                            label = {
+                                Text(
+                                    text = stringResource(filter.labelRes),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
                         )
                     }
                 }
@@ -343,7 +403,7 @@ fun HistoryScreen(
                     contentColor = scheme.onSecondaryContainer,
                 ) {
                     Text(
-                        text = "已开启隐私模糊模式：列表正文已脱敏，点击条目或关闭锁图标查看原文。",
+                        text = stringResource(R.string.history_blur_banner),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
@@ -410,7 +470,7 @@ fun HistoryScreen(
                         },
                         onRequestDeletePackage = {
                             if (transferState != HistoryTransferState.Idle) {
-                                onBlockedActionMessage("通知历史正在处理，请稍后重试")
+                                onBlockedActionMessage(busyRetryMessage)
                             } else {
                                 pendingDeleteGroup = group
                             }
@@ -447,7 +507,7 @@ fun HistoryScreen(
             },
             onRequestDelete = {
                 if (transferState != HistoryTransferState.Idle) {
-                    onBlockedActionMessage("通知历史正在处理，请稍后重试")
+                    onBlockedActionMessage(busyRetryMessage)
                 } else {
                     pendingDeleteEntry = entry
                 }
@@ -466,7 +526,7 @@ fun HistoryScreen(
             onImportHistory = onImportHistory,
             onRequestClearAll = {
                 if (transferState != HistoryTransferState.Idle) {
-                    onBlockedActionMessage("通知历史正在处理，请稍后重试")
+                    onBlockedActionMessage(busyRetryMessage)
                 } else {
                     showClearAllConfirm = true
                 }
@@ -476,9 +536,9 @@ fun HistoryScreen(
 
     pendingDeleteEntry?.let { entry ->
         ConfirmAlertDialog(
-            title = "删除这条通知？",
-            message = "${entry.sourceLabel} · ${entry.title.ifBlank { "无标题" }}",
-            confirmLabel = "删除",
+            title = stringResource(R.string.history_delete_entry_title),
+            message = "${entry.sourceLabel} · ${entry.title.ifBlank { stringResource(R.string.history_untitled) }}",
+            confirmLabel = stringResource(R.string.common_delete),
             isDestructive = true,
             onConfirm = {
                 val id = entry.id
@@ -492,9 +552,12 @@ fun HistoryScreen(
 
     pendingDeleteGroup?.let { group ->
         ConfirmAlertDialog(
-            title = "删除 ${group.sourceLabel.ifBlank { group.sourcePackage }} 的历史？",
-            message = "只删除本机历史，不会修改该应用的白名单或专属规则。",
-            confirmLabel = "删除",
+            title = stringResource(
+                R.string.history_delete_group_title,
+                group.sourceLabel.ifBlank { group.sourcePackage },
+            ),
+            message = stringResource(R.string.history_delete_group_msg),
+            confirmLabel = stringResource(R.string.common_delete),
             isDestructive = true,
             onConfirm = {
                 val pkg = group.sourcePackage
@@ -507,9 +570,9 @@ fun HistoryScreen(
 
     if (showClearAllConfirm) {
         ConfirmAlertDialog(
-            title = "清空通知历史？",
-            message = "这会永久删除本机保存的全部通知正文和处理结果。",
-            confirmLabel = "清空",
+            title = stringResource(R.string.history_clear_all_title),
+            message = stringResource(R.string.history_clear_all_msg),
+            confirmLabel = stringResource(R.string.history_clear_all_confirm),
             isDestructive = true,
             onConfirm = {
                 showClearAllConfirm = false
@@ -529,11 +592,9 @@ private fun HistoryEmptyPlaceholder(hasTotal: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = if (hasTotal) {
-                "没有符合当前筛选条件的历史记录"
-            } else {
-                "还没有通知历史\n打开右上「管理与备份」中的记录开关后，新通知会保存在这里"
-            },
+            text = stringResource(
+                if (hasTotal) R.string.history_empty_filtered else R.string.history_empty_all,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -550,6 +611,7 @@ private fun HistoryEntryCard(
     onCopyOtp: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = LocalContext.current.activeLocale()
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
@@ -560,10 +622,11 @@ private fun HistoryEntryCard(
         label = "history_blur_radius",
     )
     val (decisionLabel, decisionTone) = historyDecisionPresentation(entry.decision)
-    val titleText = entry.title.takeIf(String::isNotBlank) ?: entry.sourceLabel.ifBlank { "新通知" }
+    val titleText = entry.title.takeIf(String::isNotBlank)
+        ?: entry.sourceLabel.ifBlank { stringResource(R.string.history_untitled_notif) }
     val bodyText = entry.primaryText.takeIf(String::isNotBlank)
         ?: entry.combinedText.takeIf(String::isNotBlank)
-        ?: "通知没有可显示的正文"
+        ?: stringResource(R.string.history_no_body)
 
     Surface(
         modifier = modifier
@@ -606,7 +669,7 @@ private fun HistoryEntryCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = RelativeTimeFormatter.format(entry.postedAtMillis),
+                        text = RelativeTimeFormatter.format(entry.postedAtMillis, locale = locale),
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -653,7 +716,13 @@ private fun HistoryEntryCard(
                                     modifier = Modifier.size(15.dp),
                                 )
                             },
-                            label = { Text("复制 $otpCode") },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.history_copy_otp_chip, otpCode),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
                         )
                     }
                 }
@@ -679,6 +748,7 @@ private fun AppGroupHistoryCard(
     onCopyOtp: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = LocalContext.current.activeLocale()
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
@@ -737,14 +807,28 @@ private fun AppGroupHistoryCard(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
+                    val groupCountInt = group.notificationCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                    val (groupPrefix, groupSuffix) = splitFormattedAroundNumber(
+                        pluralStringResource(
+                            R.plurals.history_group_count,
+                            groupCountInt,
+                            groupCountInt,
+                        ),
+                        groupCountInt.toLong(),
+                    )
                     RollingStatusBadge(
                         number = group.notificationCount,
-                        suffix = " 条通知",
+                        prefix = groupPrefix,
+                        suffix = groupSuffix,
                         tone = StatusTone.PRIMARY,
                     )
                 }
                 Text(
-                    text = "最近 ${RelativeTimeFormatter.format(group.latestCapturedAtMillis)} · ${group.sourcePackage}",
+                    text = stringResource(
+                        R.string.history_group_latest_prefix,
+                        RelativeTimeFormatter.format(group.latestCapturedAtMillis, locale = locale),
+                        group.sourcePackage,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -753,7 +837,9 @@ private fun AppGroupHistoryCard(
             }
             Icon(
                 imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = stringResource(
+                    if (expanded) R.string.history_collapse else R.string.history_expand,
+                ),
                 tint = scheme.primary,
                 modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
             )
@@ -788,7 +874,12 @@ private fun AppGroupHistoryCard(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("编辑专属规则", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            text = stringResource(R.string.history_edit_rule_btn),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                     OutlinedButton(
                         onClick = onToggleRecordPackage,
@@ -797,8 +888,16 @@ private fun AppGroupHistoryCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            text = if (recordingPackage) "停止记录此应用" else "恢复记录此应用",
+                            text = stringResource(
+                                if (recordingPackage) {
+                                    R.string.history_stop_recording_app
+                                } else {
+                                    R.string.history_resume_recording_app
+                                },
+                            ),
                             style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     TextButton(
@@ -813,13 +912,18 @@ private fun AppGroupHistoryCard(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("删除该应用历史", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            text = stringResource(R.string.history_delete_app_btn),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
 
                 if (entries.isEmpty()) {
                     Text(
-                        text = "当前筛选下暂无该应用通知",
+                        text = stringResource(R.string.history_group_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -852,15 +956,21 @@ private fun HistoryDetailSheet(
     onEditAppRule: () -> Unit,
     onRequestDelete: () -> Unit,
 ) {
+    val locale = LocalContext.current.activeLocale()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scheme = MaterialTheme.colorScheme
     val (decisionLabel, decisionTone) = historyDecisionPresentation(entry.decision)
     var revealBlurred by remember(entry.id) { mutableStateOf(!blurred) }
     val fullBody = entry.combinedText.takeIf(String::isNotBlank)
         ?: entry.primaryText.takeIf(String::isNotBlank)
-        ?: "通知没有可显示的正文"
-    val fullTime = remember(entry.postedAtMillis) {
-        SimpleDateFormat("yyyy年M月d日 HH:mm:ss", Locale.getDefault()).format(Date(entry.postedAtMillis))
+        ?: stringResource(R.string.history_no_body)
+    val fullTime = remember(entry.postedAtMillis, locale) {
+        val pattern = when (locale.appLocaleBucket()) {
+            AppLocaleBucket.ZH -> "yyyy年M月d日 HH:mm:ss"
+            AppLocaleBucket.RU -> "d MMM yyyy, HH:mm:ss"
+            AppLocaleBucket.EN -> "MMM d, yyyy HH:mm:ss"
+        }
+        SimpleDateFormat(pattern, locale).format(Date(entry.postedAtMillis))
     }
 
     ModalBottomSheet(
@@ -890,7 +1000,7 @@ private fun HistoryDetailSheet(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "$fullTime (${RelativeTimeFormatter.format(entry.postedAtMillis)})",
+                        text = "$fullTime (${RelativeTimeFormatter.format(entry.postedAtMillis, locale = locale)})",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -919,12 +1029,12 @@ private fun HistoryDetailSheet(
             TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
                 if (blurred && !revealBlurred) {
                     Text(
-                        text = "当前处于隐私模糊保护状态",
+                        text = stringResource(R.string.history_detail_blur_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
                     TextButton(onClick = { revealBlurred = true }) {
-                        Text("点击显示此条通知原文")
+                        Text(stringResource(R.string.history_detail_reveal))
                     }
                 } else {
                     if (entry.title.isNotBlank()) {
@@ -958,7 +1068,7 @@ private fun HistoryDetailSheet(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("复制验证码 $otpCode")
+                    Text(stringResource(R.string.history_detail_copy_otp, otpCode))
                 }
             }
 
@@ -975,7 +1085,12 @@ private fun HistoryDetailSheet(
                         .weight(1f)
                         .pressScale(copyBodyInteraction),
                 ) {
-                    Text("复制正文")
+                    Text(
+                        text = stringResource(R.string.history_detail_copy_body),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 FilledTonalButton(
                     onClick = onEditAppRule,
@@ -984,7 +1099,12 @@ private fun HistoryDetailSheet(
                         .weight(1f)
                         .pressScale(editRuleInteraction),
                 ) {
-                    Text("编辑该应用规则")
+                    Text(
+                        text = stringResource(R.string.history_detail_edit_rule),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
@@ -1006,7 +1126,7 @@ private fun HistoryDetailSheet(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("删除此条记录")
+                Text(stringResource(R.string.history_detail_delete))
             }
         }
     }
@@ -1024,6 +1144,7 @@ private fun HistoryManageSheet(
     onImportHistory: () -> Unit,
     onRequestClearAll: () -> Unit,
 ) {
+    val locale = LocalContext.current.activeLocale()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
@@ -1050,7 +1171,7 @@ private fun HistoryManageSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = "通知历史管理与备份",
+                text = stringResource(R.string.history_manage_title),
                 style = MaterialTheme.typography.titleLarge,
             )
 
@@ -1067,8 +1188,14 @@ private fun HistoryManageSheet(
                     ) {
                         val statusText = when (transferState) {
                             is HistoryTransferState.Working -> transferState.message
-                            is HistoryTransferState.Picking -> "正在选择${if (transferState.action == HistoryTransferAction.EXPORT) "保存位置" else "备份文件"}…"
-                            else -> "正在处理通知历史…"
+                            is HistoryTransferState.Picking -> stringResource(
+                                if (transferState.action == HistoryTransferAction.EXPORT) {
+                                    R.string.history_pick_save
+                                } else {
+                                    R.string.history_pick_file
+                                },
+                            )
+                            else -> stringResource(R.string.history_processing)
                         }
                         Text(text = statusText, style = MaterialTheme.typography.bodySmall)
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -1080,12 +1207,13 @@ private fun HistoryManageSheet(
                 containerColor = scheme.surfaceContainerLow,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             ) {
+                val recordSwitchTitle = stringResource(R.string.history_record_switch_title)
                 SettingSwitchRow(
-                    title = "记录新通知",
-                    summary = "关闭后停止写入，已有历史不会被删除",
+                    title = recordSwitchTitle,
+                    summary = stringResource(R.string.history_record_switch_summary),
                     checked = historyState.recordingEnabled,
                     onCheckedChange = onToggleRecording,
-                    switchContentDescription = "记录新通知",
+                    switchContentDescription = recordSwitchTitle,
                 )
             }
 
@@ -1099,16 +1227,16 @@ private fun HistoryManageSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "自动保留时间",
+                        text = stringResource(R.string.history_retention_title),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     StatusBadge(
-                        text = historyState.retentionPolicy.chineseLabel(),
+                        text = historyState.retentionPolicy.localizedLabel(locale),
                         tone = StatusTone.PRIMARY,
                     )
                 }
                 Text(
-                    text = "按自然日、自然月或自然年自动清理；选择永久后不会自动删除。",
+                    text = stringResource(R.string.history_retention_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
@@ -1133,14 +1261,14 @@ private fun HistoryManageSheet(
                                 showCustomRetention = false
                                 onChangeRetentionPolicy(preset)
                             },
-                            label = { Text(preset.chineseLabel()) },
+                            label = { Text(preset.localizedLabel(locale)) },
                         )
                     }
                     FilterChip(
                         selected = showCustomRetention,
                         enabled = !transferBusy,
                         onClick = { showCustomRetention = !showCustomRetention },
-                        label = { Text("自定义") },
+                        label = { Text(stringResource(R.string.history_retention_custom)) },
                     )
                 }
 
@@ -1154,10 +1282,10 @@ private fun HistoryManageSheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         val unitOptions = listOf(
-                            HistoryRetentionUnit.DAYS to "天",
-                            HistoryRetentionUnit.MONTHS to "月",
-                            HistoryRetentionUnit.YEARS to "年",
-                            HistoryRetentionUnit.FOREVER to "永久",
+                            HistoryRetentionUnit.DAYS to stringResource(R.string.history_unit_days),
+                            HistoryRetentionUnit.MONTHS to stringResource(R.string.history_unit_months),
+                            HistoryRetentionUnit.YEARS to stringResource(R.string.history_unit_years),
+                            HistoryRetentionUnit.FOREVER to stringResource(R.string.history_unit_forever),
                         )
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             unitOptions.forEachIndexed { index, (unit, label) ->
@@ -1169,7 +1297,14 @@ private fun HistoryManageSheet(
                                         index = index,
                                         count = unitOptions.size,
                                     ),
-                                    label = { Text(label) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -1179,12 +1314,10 @@ private fun HistoryManageSheet(
                             val incInteraction = remember { MutableInteractionSource() }
                             val canDec = !transferBusy && customValue > HistoryRetentionPolicy.MIN_VALUE
                             val canInc = !transferBusy && customValue < HistoryRetentionPolicy.MAX_VALUE
-                            val unitSuffix = when (customUnit) {
-                                HistoryRetentionUnit.DAYS -> " 天"
-                                HistoryRetentionUnit.MONTHS -> " 个月"
-                                HistoryRetentionUnit.YEARS -> " 年"
-                                HistoryRetentionUnit.FOREVER -> ""
-                            }
+                            val unitSuffix = " " + HistoryRetentionPolicy(customValue, customUnit)
+                                .localizedLabel(locale)
+                                .removePrefix("$customValue")
+                                .trimStart()
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1198,7 +1331,10 @@ private fun HistoryManageSheet(
                                         customValue = (customValue - 1).coerceAtLeast(HistoryRetentionPolicy.MIN_VALUE)
                                     },
                                 ) {
-                                    Icon(Icons.Rounded.Remove, contentDescription = "减少保留数量")
+                                    Icon(
+                                        Icons.Rounded.Remove,
+                                        contentDescription = stringResource(R.string.history_retention_dec_desc),
+                                    )
                                 }
                                 RollingNumberText(
                                     number = customValue,
@@ -1214,7 +1350,10 @@ private fun HistoryManageSheet(
                                         customValue = (customValue + 1).coerceAtMost(HistoryRetentionPolicy.MAX_VALUE)
                                     },
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "增加保留数量")
+                                    Icon(
+                                        Icons.Rounded.Add,
+                                        contentDescription = stringResource(R.string.history_retention_inc_desc),
+                                    )
                                 }
                             }
                         }
@@ -1236,7 +1375,7 @@ private fun HistoryManageSheet(
                                 .fillMaxWidth()
                                 .pressScale(applyInteraction, enabled = !transferBusy),
                         ) {
-                            Text("应用自定义保留时间")
+                            Text(stringResource(R.string.history_retention_apply))
                         }
                     }
                 }
@@ -1256,7 +1395,11 @@ private fun HistoryManageSheet(
                         .weight(1f)
                         .pressScale(exportInteraction, enabled = !transferBusy),
                 ) {
-                    Text("导出历史")
+                    Text(
+                        text = stringResource(R.string.history_export_btn),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
                 FilledTonalButton(
                     onClick = onImportHistory,
@@ -1266,7 +1409,11 @@ private fun HistoryManageSheet(
                         .weight(1f)
                         .pressScale(importInteraction, enabled = !transferBusy),
                 ) {
-                    Text("导入历史")
+                    Text(
+                        text = stringResource(R.string.history_import_btn),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
 
@@ -1289,16 +1436,17 @@ private fun HistoryManageSheet(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("清空全部通知历史")
+                Text(stringResource(R.string.history_clear_all_btn))
             }
         }
     }
 }
 
+@Composable
 private fun historyDecisionPresentation(decision: String): Pair<String, StatusTone> = when (decision) {
-    "PUBLISHED" -> "已弹出胶囊" to StatusTone.SUCCESS
-    "FILTERED" -> "已被规则过滤" to StatusTone.WARNING
-    "SKIPPED" -> "仅记录 · 未触发胶囊" to StatusTone.NEUTRAL
-    "CAPTURED" -> "正在处理" to StatusTone.SECONDARY
-    else -> "处理结果未知" to StatusTone.NEUTRAL
+    "PUBLISHED" -> stringResource(R.string.history_decision_published) to StatusTone.SUCCESS
+    "FILTERED" -> stringResource(R.string.history_decision_filtered) to StatusTone.WARNING
+    "SKIPPED" -> stringResource(R.string.history_decision_skipped) to StatusTone.NEUTRAL
+    "CAPTURED" -> stringResource(R.string.history_decision_captured) to StatusTone.SECONDARY
+    else -> stringResource(R.string.history_decision_unknown) to StatusTone.NEUTRAL
 }

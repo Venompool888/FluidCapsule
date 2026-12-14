@@ -138,6 +138,11 @@ object SystemHealthChecker {
                 .setData(Uri.fromParts("package", context.packageName, null)),
         ) || openAppNotificationSettings(context)
 
+    fun openDeveloperOptionsSettings(context: Context): Boolean =
+        startActivitySafely(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) ||
+            startActivitySafely(context, Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) ||
+            startActivitySafely(context, Intent(Settings.ACTION_SETTINGS))
+
     fun openPromotionSettingsSafely(context: Context): PromotionSettingsLaunchResult {
         if (Build.VERSION.SDK_INT >= 36) {
             val promotionIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)

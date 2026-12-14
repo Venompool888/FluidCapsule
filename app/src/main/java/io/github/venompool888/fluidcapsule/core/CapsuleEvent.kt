@@ -28,6 +28,24 @@ data class CapsuleEvent(
     val accentColor: Int = Notification.COLOR_DEFAULT,
     val expandedBody: String? = null,
     val sourcePostedAtMillis: Long = createdAtMillis,
+    val downloadProgress: CapsuleDownloadProgress? = null,
+)
+
+enum class DownloadStatus {
+    ACTIVE,
+    COMPLETED,
+    FAILED,
+}
+
+data class CapsuleDownloadProgress(
+    val status: DownloadStatus,
+    val fraction: Float?,
+    val percent: Int?,
+    val downloadedBytes: Long?,
+    val totalBytes: Long?,
+    val etaSeconds: Long?,
+    val itemLabel: String?,
+    val sessionId: Long = 0L,
 )
 
 enum class CapsuleKind {

@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class RuleSandboxEvaluatorTest {
     @Test
@@ -70,14 +71,32 @@ class RuleSandboxEvaluatorTest {
         ) as SandboxResult.MatchedOtp
         assertEquals("739201", low.code)
         assertEquals(5, low.validForMinutes)
-        assertTrue(low.message.contains("优先级 低"))
+        assertTrue(low.message.contains("Low priority"))
 
         val high = RuleSandboxEvaluator.evaluate(
             sampleText = "【招商银行】您的验证码是 739201，5分钟内有效。",
             rule = AppRule(priority = 1),
             otpOnly = true,
         ) as SandboxResult.MatchedOtp
-        assertTrue(high.message.contains("优先级 高"))
+        assertTrue(high.message.contains("High priority"))
+
+        val zhHigh = RuleSandboxEvaluator.evaluate(
+            sampleText = "【招商银行】您的验证码是 739201，5分钟内有效。",
+            rule = AppRule(priority = 1),
+            otpOnly = true,
+            locale = Locale.SIMPLIFIED_CHINESE,
+        ) as SandboxResult.MatchedOtp
+        assertTrue(zhHigh.message.contains("优先级 高"))
+
+        val ruHigh = RuleSandboxEvaluator.evaluate(
+            sampleText = "Код подтверждения: 739201, действует 5 минут.",
+            rule = AppRule(priority = 1),
+            otpOnly = true,
+            locale = Locale.forLanguageTag("ru"),
+        ) as SandboxResult.MatchedOtp
+        assertEquals("739201", ruHigh.code)
+        assertEquals(5, ruHigh.validForMinutes)
+        assertTrue(ruHigh.message.contains("высокий"))
     }
 
     @Test
@@ -158,6 +177,13 @@ class RuleSandboxEvaluatorTest {
         ) as SandboxResult.MatchedWhitelist
         assertTrue(longResult.truncated)
         assertEquals(longText.take(10), longResult.previewText)
-        assertTrue(longResult.message.contains("将截断"))
+        assertTrue(longResult.message.contains("will truncate"))
+        val zhLongResult = RuleSandboxEvaluator.evaluate(
+            sampleText = longText,
+            rule = AppRule(maxBodyChars = 10),
+            otpOnly = false,
+            locale = Locale.SIMPLIFIED_CHINESE,
+        ) as SandboxResult.MatchedWhitelist
+        assertTrue(zhLongResult.message.contains("将截断"))
     }
 }

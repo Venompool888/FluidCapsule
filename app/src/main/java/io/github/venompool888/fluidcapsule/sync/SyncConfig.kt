@@ -3,6 +3,9 @@ package io.github.venompool888.fluidcapsule.sync
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
+import io.github.venompool888.fluidcapsule.settings.activeLocale
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import org.json.JSONArray
 import java.security.KeyStore
 import java.util.Base64
@@ -12,7 +15,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class SyncConfig(context: Context) {
-    private val prefs = context.getSharedPreferences("sms_sync", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("sms_sync", Context.MODE_PRIVATE)
     val server: String get() = prefs.getString("server", "").orEmpty()
     val deviceId: String get() = prefs.getString("device_id", "").orEmpty()
     val account: String get() = prefs.getString("account", "").orEmpty()
@@ -36,7 +40,12 @@ class SyncConfig(context: Context) {
                 String(doFinal(Base64.getDecoder().decode(ciphertext)), Charsets.UTF_8)
             }
         } catch (error: Exception) {
-            recordError("无法读取设备令牌：${error.javaClass.simpleName}，请重新连接")
+            val message = when (appContext.activeLocale().appLocaleBucket()) {
+                AppLocaleBucket.ZH -> "无法读取设备令牌：${error.javaClass.simpleName}，请重新连接"
+                AppLocaleBucket.RU -> "Не удалось прочитать токен устройства (${error.javaClass.simpleName}); переподключитесь"
+                AppLocaleBucket.EN -> "Unable to read device token (${error.javaClass.simpleName}); please reconnect"
+            }
+            recordError(message)
             ""
         }
     }
@@ -50,7 +59,11 @@ class SyncConfig(context: Context) {
                 .putString("account", response.optString("account"))
                 .putString("token_iv", Base64.getEncoder().encodeToString(cipher.iv))
                 .putString("token_ciphertext", Base64.getEncoder().encodeToString(encrypted)).commit()) {
-                "无法安全保存设备令牌"
+                when (appContext.activeLocale().appLocaleBucket()) {
+                    AppLocaleBucket.ZH -> "无法安全保存设备令牌"
+                    AppLocaleBucket.RU -> "Не удалось безопасно сохранить токен устройства"
+                    AppLocaleBucket.EN -> "Unable to securely save device token"
+                }
             }
         }
     }
@@ -79,7 +92,15 @@ class SyncConfig(context: Context) {
     }
 
     fun clear() {
-        synchronized(connectionLock) { check(prefs.edit().clear().commit()) { "无法清除同步设置" } }
+        synchronized(connectionLock) {
+            check(prefs.edit().clear().commit()) {
+                when (appContext.activeLocale().appLocaleBucket()) {
+                    AppLocaleBucket.ZH -> "无法清除同步设置"
+                    AppLocaleBucket.RU -> "Не удалось очистить настройки синхронизации"
+                    AppLocaleBucket.EN -> "Unable to clear sync settings"
+                }
+            }
+        }
     }
 
     fun processedIds(): LinkedHashSet<String> {
@@ -92,7 +113,11 @@ class SyncConfig(context: Context) {
         while (ids.size > 500) ids.remove(ids.first())
         // Persist before acknowledging so a lost HTTP response does not duplicate a capsule.
         check(prefs.edit().putString("processed", JSONArray(ids.toList()).toString()).commit()) {
-            "无法保存同步去重记录"
+            when (appContext.activeLocale().appLocaleBucket()) {
+                AppLocaleBucket.ZH -> "无法保存同步去重记录"
+                AppLocaleBucket.RU -> "Не удалось сохранить журнал дедупликации"
+                AppLocaleBucket.EN -> "Unable to save deduplication state"
+            }
         }
     }
 

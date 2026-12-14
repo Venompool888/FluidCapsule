@@ -24,7 +24,7 @@ class SyncApiTest {
             assertThrows(server, IllegalArgumentException::class.java) { SyncApi.normalizeServer(server, loopbackOnly) }
         }
         // HTTPS never consults the cleartext policy.
-        assertEquals("https://example.com", SyncApi.normalizeServer("https://example.com") { error("not consulted") })
+        assertEquals("https://example.com", SyncApi.normalizeServer("https://example.com", cleartextPermitted = { error("not consulted") }))
     }
 
     private val loopbackOnly: (String) -> Boolean = { it == "localhost" || it == "127.0.0.1" }

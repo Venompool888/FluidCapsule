@@ -27,6 +27,7 @@ import io.github.venompool888.fluidcapsule.rules.RuleSubscriptionPrefs
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit
 import io.github.venompool888.fluidcapsule.settings.UserSettings
+import io.github.venompool888.fluidcapsule.settings.activeLocale
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -92,8 +93,10 @@ class HistoryBackupUiTest {
 
     private fun controller(activity: MainActivity): NotificationHistoryTransfer = activity.historyTransfer
 
+    private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)
+
     private fun openHistoryTab() {
-        composeRule.onNodeWithText("历史").performClick()
+        composeRule.onNodeWithText(str(R.string.tab_history)).performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag("history_manage_button").fetchSemanticsNodes().isNotEmpty()
         }
@@ -144,11 +147,11 @@ class HistoryBackupUiTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 openHistoryTab()
                 composeRule.onNodeWithTag("history_manage_button").performClick()
-                awaitNodeText("导出历史")
-                composeRule.onNodeWithText("导入历史").performScrollTo().assertIsDisplayed()
-                composeRule.onNodeWithText("导出历史").performScrollTo().performClick()
+                awaitNodeText(str(R.string.history_export_btn))
+                composeRule.onNodeWithText(str(R.string.history_import_btn)).performScrollTo().assertIsDisplayed()
+                composeRule.onNodeWithText(str(R.string.history_export_btn)).performScrollTo().performClick()
                 await(scenario) { controller(it).state == HistoryTransferState.Idle }
-                composeRule.onNodeWithText("导入历史").performScrollTo().performClick()
+                composeRule.onNodeWithText(str(R.string.history_import_btn)).performScrollTo().performClick()
                 await(scenario) { controller(it).state == HistoryTransferState.Idle }
             }
         } finally {
@@ -168,16 +171,16 @@ class HistoryBackupUiTest {
             startImport(scenario, uri)
             scenario.onActivity { previous = controller(it) }
             await(scenario) { controller(it).state is HistoryTransferState.Preview }
-            awaitNodeText("仅导入期限内记录")
+            awaitNodeText(str(R.string.history_transfer_import_within_policy))
             scenario.recreate()
             composeRule.waitForIdle()
             scenario.onActivity { activity ->
                 assertSame(previous, controller(activity))
             }
             composeRule.onNodeWithTag("history_list").assertIsDisplayed()
-            composeRule.onNodeWithText("仅导入期限内记录").assertIsDisplayed()
-            composeRule.onNodeWithText("改为永久并导入全部").assertIsDisplayed()
-            composeRule.onNodeWithText("取消").performClick()
+            composeRule.onNodeWithText(str(R.string.history_transfer_import_within_policy)).assertIsDisplayed()
+            composeRule.onNodeWithText(str(R.string.history_transfer_import_all_forever)).assertIsDisplayed()
+            composeRule.onNodeWithText(str(R.string.common_cancel)).performClick()
             await(scenario) { controller(it).state == HistoryTransferState.Idle }
             assertTrue(NotificationHistoryStore.forPackage(context, source).isEmpty())
             assertEquals(HistoryRetentionPolicy.DEFAULT, UserSettings.notificationHistoryRetentionPolicy(context))
@@ -190,28 +193,30 @@ class HistoryBackupUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             startImport(scenario, uri)
             await(scenario) { controller(it).state is HistoryTransferState.Preview }
-            awaitNodeText("仅导入期限内记录")
-            composeRule.onNodeWithText("仅导入期限内记录").performClick()
+            awaitNodeText(str(R.string.history_transfer_import_within_policy))
+            composeRule.onNodeWithText(str(R.string.history_transfer_import_within_policy)).performClick()
             await(scenario) { controller(it).state is HistoryTransferState.Finished }
             assertTrue(NotificationHistoryStore.forPackage(context, source).isEmpty())
-            awaitNodeText("确定")
-            composeRule.onNodeWithText("确定").performClick()
+            awaitNodeText(str(R.string.common_confirm))
+            composeRule.onNodeWithText(str(R.string.common_confirm)).performClick()
             await(scenario) { controller(it).state == HistoryTransferState.Idle }
 
             startImport(scenario, uri)
             await(scenario) { controller(it).state is HistoryTransferState.Preview }
-            awaitNodeText("改为永久并导入全部")
-            composeRule.onNodeWithText("改为永久并导入全部").performClick()
+            awaitNodeText(str(R.string.history_transfer_import_all_forever))
+            composeRule.onNodeWithText(str(R.string.history_transfer_import_all_forever)).performClick()
             await(scenario) { controller(it).state is HistoryTransferState.Finished }
             assertEquals(1, NotificationHistoryStore.forPackage(context, source).size)
             assertEquals(HistoryRetentionUnit.FOREVER, UserSettings.notificationHistoryRetentionPolicy(context).unit)
-            awaitNodeText("确定")
-            composeRule.onNodeWithText("确定").performClick()
+            awaitNodeText(str(R.string.common_confirm))
+            composeRule.onNodeWithText(str(R.string.common_confirm)).performClick()
             await(scenario) { controller(it).state == HistoryTransferState.Idle }
 
             composeRule.onNodeWithTag("history_manage_button").performClick()
-            awaitNodeText("自动保留时间")
-            composeRule.onNode(hasText("永久保存") and isSelected()).assertIsDisplayed()
+            awaitNodeText(str(R.string.history_retention_title))
+            val foreverLabel = HistoryRetentionPolicy(0, HistoryRetentionUnit.FOREVER)
+                .localizedLabel(context.activeLocale())
+            composeRule.onNode(hasText(foreverLabel) and isSelected()).assertIsDisplayed()
         }
     }
 
@@ -221,18 +226,18 @@ class HistoryBackupUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             startImport(scenario, uri)
             await(scenario) { controller(it).state is HistoryTransferState.Preview }
-            awaitNodeText("导入")
-            composeRule.onNodeWithText("导入").assertIsDisplayed()
-            composeRule.onNodeWithText("改为永久并导入全部").assertDoesNotExist()
-            composeRule.onNodeWithText("导入").performClick()
+            awaitNodeText(str(R.string.history_transfer_import_action))
+            composeRule.onNodeWithText(str(R.string.history_transfer_import_action)).assertIsDisplayed()
+            composeRule.onNodeWithText(str(R.string.history_transfer_import_all_forever)).assertDoesNotExist()
+            composeRule.onNodeWithText(str(R.string.history_transfer_import_action)).performClick()
             await(scenario) { controller(it).state is HistoryTransferState.Finished }
             scenario.recreate()
             composeRule.waitForIdle()
             scenario.onActivity { activity ->
                 assertTrue((controller(activity).state as HistoryTransferState.Finished).success)
             }
-            awaitNodeText("确定")
-            composeRule.onNodeWithText("确定").assertIsDisplayed().performClick()
+            awaitNodeText(str(R.string.common_confirm))
+            composeRule.onNodeWithText(str(R.string.common_confirm)).assertIsDisplayed().performClick()
             await(scenario) { controller(it).state == HistoryTransferState.Idle }
         }
     }
@@ -249,7 +254,7 @@ class HistoryBackupUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             startImport(scenario, uri)
             await(scenario) { controller(it).state is HistoryTransferState.Preview }
-            awaitNodeText("导入")
+            awaitNodeText(str(R.string.history_transfer_import_action))
             val holder = Thread {
                 lock.lock()
                 try {
@@ -262,15 +267,17 @@ class HistoryBackupUiTest {
             holder.start()
             assertTrue(acquired.await(5, TimeUnit.SECONDS))
             try {
-                composeRule.onNodeWithText("导入").performClick()
+                composeRule.onNodeWithText(str(R.string.history_transfer_import_action)).performClick()
                 await(scenario) { controller(it).state is HistoryTransferState.Working }
                 composeRule.onNodeWithTag("history_manage_button").performClick()
-                awaitNodeText("清空全部通知历史")
-                composeRule.onNodeWithText("7 天").performScrollTo().assertIsNotEnabled()
-                composeRule.onNodeWithText("导出历史").performScrollTo().assertIsNotEnabled()
-                composeRule.onNodeWithText("导入历史").performScrollTo().assertIsNotEnabled()
-                composeRule.onNodeWithText("清空全部通知历史").performScrollTo().assertIsNotEnabled()
-                composeRule.onNodeWithText("清空通知历史？").assertDoesNotExist()
+                awaitNodeText(str(R.string.history_clear_all_btn))
+                val sevenDaysLabel = HistoryRetentionPolicy(7, HistoryRetentionUnit.DAYS)
+                    .localizedLabel(context.activeLocale())
+                composeRule.onNodeWithText(sevenDaysLabel).performScrollTo().assertIsNotEnabled()
+                composeRule.onNodeWithText(str(R.string.history_export_btn)).performScrollTo().assertIsNotEnabled()
+                composeRule.onNodeWithText(str(R.string.history_import_btn)).performScrollTo().assertIsNotEnabled()
+                composeRule.onNodeWithText(str(R.string.history_clear_all_btn)).performScrollTo().assertIsNotEnabled()
+                composeRule.onNodeWithText(str(R.string.history_clear_all_title)).assertDoesNotExist()
             } finally {
                 release.countDown()
                 holder.join(5000)

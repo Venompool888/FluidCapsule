@@ -11,7 +11,7 @@ class DismissCapsuleReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_DISMISS_CAPSULE) return
         val eventId = intent.getStringExtra(EXTRA_EVENT_ID)
         // A capsule that simply ran out of time leaves the original notification alone;
-        // only the user's own swipe or 关闭 also clears it at the source.
+        // only the user's own swipe or Dismiss action also clears it at the source.
         if (!isTimeout(intent.getLongExtra(EXTRA_TIMES_OUT_AT, 0L), System.currentTimeMillis())) {
             CapsuleNotificationListenerService.requestSourceNotificationDismissal(context, eventId)
         }

@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.venompool888.fluidcapsule"
         minSdk = 36
         targetSdk = 36
-        versionCode = 42
-        versionName = "1.6.0"
+        versionCode = 43
+        versionName = "1.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -45,6 +45,8 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true
+        buildConfig = true
     }
 
     lint {
@@ -58,8 +60,6 @@ android {
             // the installable 1.0 build is restricted to API 36.
             "ObsoleteSdkInt",
             "OldTargetApi",
-            // The current UI is Chinese-only; localization is outside the 1.0 scope.
-            "SetTextI18n",
         )
     }
 }
@@ -79,6 +79,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.7.0")

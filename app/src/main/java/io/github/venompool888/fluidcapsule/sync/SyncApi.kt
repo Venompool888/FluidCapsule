@@ -2,11 +2,20 @@ package io.github.venompool888.fluidcapsule.sync
 
 import android.content.Context
 import android.security.NetworkSecurityPolicy
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
+import io.github.venompool888.fluidcapsule.settings.activeLocale
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.Locale
 
-class SyncApi(private val server: String, private val token: String, private val versionName: String) {
+class SyncApi(
+    private val server: String,
+    private val token: String,
+    private val versionName: String,
+    private val locale: Locale = Locale.ENGLISH,
+) {
     fun get(path: String): JSONObject = request("GET", path)
     fun post(path: String, body: JSONObject): JSONObject = request("POST", path, body)
     fun put(path: String, body: JSONObject): JSONObject = request("PUT", path, body)
@@ -34,7 +43,11 @@ class SyncApi(private val server: String, private val token: String, private val
             val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
                 val message = runCatching { JSONObject(response).optString("message") }.getOrNull()
-                    ?.takeIf { it.isNotBlank() } ?: "服务器返回 $status"
+                    ?.takeIf { it.isNotBlank() } ?: when (locale.appLocaleBucket()) {
+                    AppLocaleBucket.ZH -> "服务器返回 $status"
+                    AppLocaleBucket.RU -> "Ответ сервера: $status"
+                    AppLocaleBucket.EN -> "Server returned $status"
+                }
                 throw ApiException(status, message)
             }
             return if (response.isBlank()) JSONObject() else JSONObject(response)
@@ -60,7 +73,9 @@ class SyncApi(private val server: String, private val token: String, private val
         fun normalizeServer(
             raw: String,
             cleartextPermitted: (String) -> Boolean = { NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(it) },
+            locale: Locale = Locale.ENGLISH,
         ): String {
+            val bucket = locale.appLocaleBucket()
             val server = raw.trim().trimEnd('/')
             val uri = try {
                 URI.create(server).also {
@@ -68,18 +83,35 @@ class SyncApi(private val server: String, private val token: String, private val
                     require(it.host != null && it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null)
                 }
             } catch (error: IllegalArgumentException) {
-                throw IllegalArgumentException("服务器地址必须是完整的 HTTP(S) 地址", error)
+                val msg = when (bucket) {
+                    AppLocaleBucket.ZH -> "服务器地址必须是完整的 HTTP(S) 地址"
+                    AppLocaleBucket.RU -> "Адрес сервера должен быть полным HTTP(S) URL"
+                    AppLocaleBucket.EN -> "Server URL must be a complete HTTP(S) URL"
+                }
+                throw IllegalArgumentException(msg, error)
             }
             require(!uri.scheme.equals("http", true) || cleartextPermitted(uri.host)) {
-                "这个地址使用未加密的 HTTP。为保护注册码和密码，请使用 HTTPS 地址。"
+                when (bucket) {
+                    AppLocaleBucket.ZH -> "这个地址使用未加密的 HTTP。为保护注册码和密码，请使用 HTTPS 地址。"
+                    AppLocaleBucket.RU -> "Используется незашифрованный HTTP. Укажите адрес HTTPS для защиты кода и пароля."
+                    AppLocaleBucket.EN -> "This URL uses unencrypted HTTP. Use HTTPS to protect enrollment codes and passwords."
+                }
             }
             return server
         }
 
-        fun forConfig(context: Context, config: SyncConfig): SyncApi =
-            SyncApi(config.server, config.token(), context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
+        fun forConfig(context: Context, config: SyncConfig): SyncApi = SyncApi(
+            server = config.server,
+            token = config.token(),
+            versionName = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
+            locale = context.activeLocale(),
+        )
 
-        fun forConnect(context: Context, server: String): SyncApi =
-            SyncApi(server, "", context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
+        fun forConnect(context: Context, server: String): SyncApi = SyncApi(
+            server = server,
+            token = "",
+            versionName = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
+            locale = context.activeLocale(),
+        )
     }
 }

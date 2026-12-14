@@ -74,7 +74,7 @@ object AospLiveUpdatePublisher : CapsulePublisher {
             ) {
                 event.shortText
             } else {
-                "验证码"
+                context.getString(io.github.venompool888.fluidcapsule.R.string.notif_otp_chip_hidden)
             },
         )
 

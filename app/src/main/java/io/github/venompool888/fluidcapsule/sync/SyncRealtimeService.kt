@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.util.Log
 import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.publisher.NotificationFactory
+import io.github.venompool888.fluidcapsule.settings.activeLocale
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -34,9 +35,9 @@ class SyncRealtimeService : Service() {
         super.onCreate()
         activeService = this
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "短信云同步", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+            NotificationChannel(CHANNEL, getString(R.string.channel_sync_name), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         try {
-            startForeground(NOTIFICATION_ID, notification("短信云同步连接中"))
+            startForeground(NOTIFICATION_ID, notification(getString(R.string.sync_service_connecting)))
         } catch (error: IllegalStateException) {
             // Android 12+ refuses foreground starts from the background (e.g. a sticky restart).
             // Stop instead of crashing the process; opening the app or a reboot starts it again.
@@ -80,7 +81,7 @@ class SyncRealtimeService : Service() {
                     if (isRevokedToken(error)) {
                         // Retrying a revoked token forever only drains the battery.
                         Log.w(SYNC_LOG_TAG, "device token rejected, stopping")
-                        config.recordRealtimeError(deviceId, "此设备已被服务器撤销或令牌失效，请断开后重新连接")
+                        config.recordRealtimeError(deviceId, getString(R.string.sync_service_revoked))
                         break
                     }
                     Log.d(SYNC_LOG_TAG, "retry delay ${retryMs}ms")
@@ -99,7 +100,7 @@ class SyncRealtimeService : Service() {
         val waitLock = Any()
         var finished = false
         var deadline: ScheduledFuture<*>? = null
-        val timeout = SocketTimeoutException("实时连接等待超时")
+        val timeout = SocketTimeoutException(getString(R.string.sync_service_wait_timeout))
 
         fun finishWait(report: () -> Unit): Boolean = synchronized(waitLock) {
             if (finished) return@synchronized false
@@ -142,7 +143,11 @@ class SyncRealtimeService : Service() {
                 Log.d(SYNC_LOG_TAG, "realtimeConnected=$connected ($reason)")
             }
             if (active && (changed || !connected)) {
-                updateNotification(if (connected) "短信云同步已连接" else "短信云同步重连中")
+                updateNotification(
+                    getString(
+                        if (connected) R.string.sync_service_connected else R.string.sync_service_reconnecting,
+                    ),
+                )
             }
         }
     }

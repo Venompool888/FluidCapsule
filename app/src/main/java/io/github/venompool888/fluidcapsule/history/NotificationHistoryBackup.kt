@@ -87,7 +87,7 @@ object NotificationHistoryBackupCodec {
     ): NotificationHistoryBackupMetadata = CursorWindow("history-backup-validation").use { window ->
         JsonReader(StrictJsonInput(input)).use { json ->
         json.isLenient = false
-        require(json.peek() == JsonToken.BEGIN_OBJECT) { "备份顶层必须为对象" }
+        require(json.peek() == JsonToken.BEGIN_OBJECT) { "Backup root must be a JSON object" }
         val fields = mutableSetOf<String>()
         var appVersion: String? = null
         var exportedAt: Long? = null
@@ -95,14 +95,14 @@ object NotificationHistoryBackupCodec {
         json.beginObject()
         while (json.hasNext()) {
             val name = json.nextName()
-            require(fields.add(name)) { "备份包含重复字段" }
+            require(fields.add(name)) { "Backup contains duplicate field" }
             when (name) {
-                "format" -> require(readText(json) == FORMAT) { "不是通知历史备份" }
-                "schemaVersion" -> require(readInteger(json) == 1L) { "不支持的备份版本" }
+                "format" -> require(readText(json) == FORMAT) { "Not a notification history backup" }
+                "schemaVersion" -> require(readInteger(json) == 1L) { "Unsupported backup schema version" }
                 "appVersion" -> appVersion = readText(json)
                 "exportedAtMillis" -> exportedAt = readInteger(json)
                 "entries" -> {
-                    require(json.peek() == JsonToken.BEGIN_ARRAY) { "备份记录必须为数组" }
+                    require(json.peek() == JsonToken.BEGIN_ARRAY) { "Backup entries must be a JSON array" }
                     json.beginArray()
                     while (json.hasNext()) {
                         onEntry(readEntry(json, window))
@@ -115,15 +115,15 @@ object NotificationHistoryBackupCodec {
         }
         json.endObject()
         require(fields.containsAll(setOf("format", "schemaVersion", "appVersion", "exportedAtMillis", "entries"))) {
-            "备份缺少必要字段"
+            "Backup is missing required fields"
         }
-        require(json.peek() == JsonToken.END_DOCUMENT) { "备份尾部包含多余内容" }
+        require(json.peek() == JsonToken.END_DOCUMENT) { "Trailing content after backup object" }
         NotificationHistoryBackupMetadata(appVersion!!, exportedAt!!, count)
         }
     }
 
     private fun readEntry(json: JsonReader, window: CursorWindow): NotificationHistoryBackupEntry {
-        require(json.peek() == JsonToken.BEGIN_OBJECT) { "通知记录必须为对象" }
+        require(json.peek() == JsonToken.BEGIN_OBJECT) { "Notification record must be an object" }
         val seen = mutableSetOf<String>()
         val texts = mutableMapOf<String, String>()
         val times = mutableMapOf<String, Long>()
@@ -132,26 +132,32 @@ object NotificationHistoryBackupCodec {
         json.beginObject()
         while (json.hasNext()) {
             val name = json.nextName()
-            require(seen.add(name)) { "通知记录包含重复字段" }
+            require(seen.add(name)) { "Notification record contains duplicate field" }
             when (name) {
                 in textFields -> {
                     val value = readText(json)
-                    require(window.putString(value, 0, textFields.indexOf(name))) { "单条通知太大，当前设备无法读取" }
+                    require(window.putString(value, 0, textFields.indexOf(name))) {
+                        "Single notification record exceeds CursorWindow capacity"
+                    }
                     texts[name] = value
                 }
                 in timeFields -> {
                     val value = readInteger(json)
-                    require(window.putLong(value, 0, textFields.size + timeFields.indexOf(name))) { "单条通知太大，当前设备无法读取" }
+                    require(window.putLong(value, 0, textFields.size + timeFields.indexOf(name))) {
+                        "Single notification record exceeds CursorWindow capacity"
+                    }
                     times[name] = value
                 }
                 else -> json.skipValue()
             }
         }
         json.endObject()
-        require(seen.containsAll(textFields + timeFields)) { "通知记录缺少必要字段" }
-        require(texts.getValue("eventIdentity").isNotBlank()) { "通知记录缺少标识" }
-        require(texts.getValue("fingerprint").matches(Regex("[a-f0-9]{64}"))) { "通知记录指纹无效" }
-        require(texts.getValue("sourcePackage").isNotBlank()) { "通知记录缺少来源" }
+        require(seen.containsAll(textFields + timeFields)) { "Notification record is missing required fields" }
+        require(texts.getValue("eventIdentity").isNotBlank()) { "Notification record missing eventIdentity" }
+        require(texts.getValue("fingerprint").matches(Regex("[a-f0-9]{64}"))) {
+            "Notification record has invalid fingerprint"
+        }
+        require(texts.getValue("sourcePackage").isNotBlank()) { "Notification record missing sourcePackage" }
         return NotificationHistoryBackupEntry(
             texts.getValue("eventIdentity"), texts.getValue("fingerprint"),
             texts.getValue("sourcePackage"), texts.getValue("sourceLabel"),
@@ -162,15 +168,15 @@ object NotificationHistoryBackupCodec {
     }
 
     private fun readText(json: JsonReader): String {
-        require(json.peek() == JsonToken.STRING) { "备份文字字段类型错误" }
+        require(json.peek() == JsonToken.STRING) { "Expected string field in backup" }
         return json.nextString()
     }
 
     private fun readInteger(json: JsonReader): Long {
-        require(json.peek() == JsonToken.NUMBER) { "备份数字字段类型错误" }
+        require(json.peek() == JsonToken.NUMBER) { "Expected integer field in backup" }
         val value = json.nextString()
-        require(value.matches(Regex("0|[1-9][0-9]*"))) { "备份数字必须为非负整数" }
-        return requireNotNull(value.toLongOrNull()) { "备份数字超出范围" }
+        require(value.matches(Regex("0|[1-9][0-9]*"))) { "Backup integer must be non-negative" }
+        return requireNotNull(value.toLongOrNull()) { "Backup integer out of range" }
     }
 }
 
@@ -186,20 +192,22 @@ private class StrictJsonInput(private val input: Reader) : Reader() {
         for (i in offset until offset + count.coerceAtLeast(0)) {
             val character = buffer[i]
             if (quoted) {
-                require(++tokenLength <= 16 * 1024 * 1024) { "备份文字字段过长" }
+                require(++tokenLength <= 16 * 1024 * 1024) { "Backup string field too long" }
                 when {
                     unicodeRemaining > 0 -> {
-                        require(character in '0'..'9' || character in 'a'..'f' || character in 'A'..'F') { "非法 Unicode 转义" }
+                        require(character in '0'..'9' || character in 'a'..'f' || character in 'A'..'F') {
+                            "Invalid Unicode escape in JSON"
+                        }
                         unicodeRemaining--
                     }
                     escaped -> {
                         escaped = false
-                        require(character in "\"\\/bfnrtu") { "非法 JSON 转义" }
+                        require(character in "\"\\/bfnrtu") { "Invalid JSON escape" }
                         if (character == 'u') unicodeRemaining = 4
                     }
                     character == '"' -> { quoted = false; tokenLength = 0 }
                     character == '\\' -> escaped = true
-                    else -> require(character >= ' ') { "JSON 字符串含未转义控制字符" }
+                    else -> require(character >= ' ') { "Unescaped control character in JSON string" }
                 }
             } else if (character == '"') {
                 quoted = true
@@ -207,7 +215,7 @@ private class StrictJsonInput(private val input: Reader) : Reader() {
             } else if (character in "{}[],: \t\r\n") {
                 tokenLength = 0
             } else {
-                require(++tokenLength <= 1024) { "备份数字或字面量过长" }
+                require(++tokenLength <= 1024) { "Backup number or literal too long" }
             }
         }
         return count

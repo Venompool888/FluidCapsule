@@ -14,10 +14,20 @@ object NotificationNormalizer {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val regularText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val infoText = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim().orEmpty()
         val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
             ?.map { it.toString().trim() }
             ?.filter { it.isNotEmpty() }
             .orEmpty()
+
+        val hasProgressExtra = extras.containsKey(Notification.EXTRA_PROGRESS) ||
+            extras.containsKey(Notification.EXTRA_PROGRESS_MAX) ||
+            extras.containsKey(Notification.EXTRA_PROGRESS_INDETERMINATE)
+        val rawProgress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
+        val rawProgressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val rawIndeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        val hasProgress = hasProgressExtra && (rawProgressMax > 0 || rawIndeterminate)
 
         add(parts, title)
         add(parts, regularText)
@@ -70,6 +80,13 @@ object NotificationNormalizer {
             isOngoing = sbn.isOngoing,
             channelId = notification.channelId.orEmpty(),
             accentColor = extractAccentColor(notification.color),
+            subText = subText,
+            infoText = infoText,
+            progress = rawProgress,
+            progressMax = rawProgressMax,
+            progressIndeterminate = rawIndeterminate,
+            hasProgress = hasProgress,
+            category = notification.category.orEmpty(),
         )
     }
 

@@ -176,4 +176,29 @@ class VerificationLinkParserTest {
             "Your monthly statement is available. Please tap the link below or log in to your account and navigate to Statements.",
         ).forEach { assertNull(it, VerificationLinkParser.parse(it)) }
     }
+
+    @Test
+    fun parsesRussianVerificationLinksCtasAndRejectsCompletedNotices() {
+        assertEquals(
+            "https://portal.example.test/confirm?token=ru1",
+            VerificationLinkParser.parse(
+                "Подтвердите ваш email по ссылке: https://portal.example.test/confirm?token=ru1.",
+            )?.url,
+        )
+        assertEquals(
+            VerificationLinkRequest(url = null),
+            VerificationLinkParser.parse("Нажмите на кнопку ниже для сброса пароля вашего аккаунта."),
+        )
+        assertEquals(
+            "https://portal.example.test/reset?token=ru2",
+            VerificationLinkParser.parse(
+                "Перейдите по ссылке для сброса пароля https://portal.example.test/reset?token=ru2",
+            )?.url,
+        )
+        listOf(
+            "Ваш email уже подтверждён.",
+            "Пожалуйста, не подтверждайте вход: https://example.test/help",
+            "Ваш заказ готов к выдаче: https://example.test/order/42",
+        ).forEach { assertNull(it, VerificationLinkParser.parse(it)) }
+    }
 }

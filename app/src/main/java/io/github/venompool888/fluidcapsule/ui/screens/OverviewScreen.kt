@@ -1,5 +1,6 @@
 package io.github.venompool888.fluidcapsule.ui.screens
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,18 +54,23 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsSnapshot
+import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
+import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.ui.components.RelativeTimeFormatter
 import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.SectionLabel
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.components.splitFormattedAroundNumber
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
 import io.github.venompool888.fluidcapsule.ui.motion.performConfirmHaptic
@@ -87,12 +94,16 @@ fun OverviewScreen(
     historyState: HistoryUiState,
     ruleState: RuleSubscriptionUiState,
     syncSummary: SyncSummaryState,
+    testDownloadRunning: Boolean,
     bottomContentPadding: Dp,
     onNavigateTab: (MainTab) -> Unit,
     onNavigateToSettingsPermissions: () -> Unit,
     onOpenSyncSettings: () -> Unit,
     onPublishTestOtp: () -> Unit,
+    onToggleTestDownload: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val locale = context.activeLocale()
     val scheme = MaterialTheme.colorScheme
     val semantic = FluidTheme.semanticColors
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -155,7 +166,7 @@ fun OverviewScreen(
                     ) {
                         Image(
                             painter = painterResource(R.drawable.ic_launcher_foreground),
-                            contentDescription = "流体胶囊图标",
+                            contentDescription = stringResource(R.string.overview_hero_icon_desc),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -164,13 +175,13 @@ fun OverviewScreen(
                     }
                     Column {
                         Text(
-                            text = "流体胶囊",
+                            text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
                         Text(
-                            text = "ColorOS · Pixel · One UI",
+                            text = stringResource(R.string.overview_hero_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -181,22 +192,31 @@ fun OverviewScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 when {
                     coreReady -> StatusBadge(
-                        text = "运行正常",
+                        text = stringResource(R.string.overview_status_ready),
                         tone = StatusTone.SUCCESS,
                         leadingDot = true,
                     )
                     cloudHealthy -> StatusBadge(
-                        text = "云同步就绪",
+                        text = stringResource(R.string.overview_status_cloud_ready),
                         tone = StatusTone.SUCCESS,
                         leadingDot = true,
                     )
-                    else -> RollingStatusBadge(
-                        number = healthState.coreReadyCount,
-                        prefix = "待授权 · ",
-                        suffix = "/${SystemHealthState.CORE_CHECK_COUNT}",
-                        tone = StatusTone.WARNING,
-                        leadingDot = true,
-                    )
+                    else -> {
+                        val (setupPrefix, setupSuffix) = splitFormattedAroundNumber(
+                            stringResource(
+                                R.string.overview_status_pending_format,
+                                healthState.coreReadyCount,
+                            ),
+                            healthState.coreReadyCount.toLong(),
+                        )
+                        RollingStatusBadge(
+                            number = healthState.coreReadyCount,
+                            prefix = setupPrefix,
+                            suffix = "$setupSuffix/${SystemHealthState.CORE_CHECK_COUNT}",
+                            tone = StatusTone.WARNING,
+                            leadingDot = true,
+                        )
+                    }
                 }
             }
         }
@@ -240,17 +260,25 @@ fun OverviewScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         if (cloudHealthy) {
                             Text(
-                                text = "云同步接收模式正常",
+                                text = stringResource(R.string.overview_banner_cloud_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         } else {
+                            val (pendingPrefix, pendingSuffix) = splitFormattedAroundNumber(
+                                pluralStringResource(
+                                    R.plurals.overview_pending_permissions,
+                                    missingCount,
+                                    missingCount,
+                                ),
+                                missingCount.toLong(),
+                            )
                             RollingNumberText(
                                 number = missingCount,
-                                prefix = "尚有 ",
-                                suffix = " 项权限待授权",
+                                prefix = pendingPrefix,
+                                suffix = pendingSuffix,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -258,11 +286,13 @@ fun OverviewScreen(
                             )
                         }
                         Text(
-                            text = if (cloudHealthy) {
-                                "如需监听本机通知，可在设置中补齐权限"
-                            } else {
-                                "前往「设置」补齐后即可自动弹出胶囊"
-                            },
+                            text = stringResource(
+                                if (cloudHealthy) {
+                                    R.string.overview_banner_cloud_subtitle
+                                } else {
+                                    R.string.overview_banner_pending_subtitle
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = bannerFg.copy(alpha = 0.8f),
                             maxLines = 1,
@@ -271,9 +301,11 @@ fun OverviewScreen(
                     }
                     if (!cloudHealthy) {
                         Text(
-                            text = "去设置",
+                            text = stringResource(R.string.overview_banner_go_settings),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     Icon(
@@ -287,6 +319,19 @@ fun OverviewScreen(
 
         // 2x2 Quick Overview Tiles
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val (sourcesPrefix, sourcesSuffix) = splitFormattedAroundNumber(
+                stringResource(R.string.overview_tile_sources_format, appsState.selectedCount),
+                appsState.selectedCount.toLong(),
+            )
+            val historyCountInt = historyState.totalCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            val (historyPrefix, historySuffix) = splitFormattedAroundNumber(
+                pluralStringResource(
+                    R.plurals.overview_history_count,
+                    historyCountInt,
+                    historyCountInt,
+                ),
+                historyCountInt.toLong(),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -294,28 +339,31 @@ fun OverviewScreen(
                 QuickOverviewTile(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.Apps,
-                    title = "通知来源",
-                    value = "${appsState.selectedCount} 个已启用",
+                    title = stringResource(R.string.overview_tile_sources_title),
+                    value = "$sourcesPrefix${appsState.selectedCount}$sourcesSuffix",
                     rollingNumber = appsState.selectedCount.toLong(),
-                    rollingSuffix = " 个已启用",
-                    supporting = "白名单与单应用规则",
+                    rollingPrefix = sourcesPrefix,
+                    rollingSuffix = sourcesSuffix,
+                    supporting = stringResource(R.string.overview_tile_sources_sub),
                     tone = StatusTone.PRIMARY,
                     onClick = { onNavigateTab(MainTab.APPS_AND_RULES) },
                 )
                 QuickOverviewTile(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.CloudSync,
-                    title = "短信云同步",
-                    value = when {
-                        syncSummary.isLive -> "实时已连接"
-                        syncSummary.reconnecting -> "重连中"
-                        syncSummary.isConnected -> "连接中"
-                        else -> "未连接"
-                    },
+                    title = stringResource(R.string.overview_tile_sync_title),
+                    value = stringResource(
+                        when {
+                            syncSummary.isLive -> R.string.overview_tile_sync_live
+                            syncSummary.reconnecting -> R.string.overview_tile_sync_reconnecting
+                            syncSummary.isConnected -> R.string.overview_tile_sync_connecting
+                            else -> R.string.overview_tile_sync_disconnected
+                        },
+                    ),
                     supporting = if (syncSummary.isConnected && syncSummary.account.isNotBlank()) {
                         syncSummary.account
                     } else {
-                        "跨设备转发短信"
+                        stringResource(R.string.overview_tile_sync_sub)
                     },
                     tone = when {
                         syncSummary.isLive -> StatusTone.SUCCESS
@@ -332,14 +380,18 @@ fun OverviewScreen(
                 QuickOverviewTile(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.History,
-                    title = "本地历史",
-                    value = "${historyState.totalCount} 条",
+                    title = stringResource(R.string.overview_tile_history_title),
+                    value = "$historyPrefix${historyState.totalCount}$historySuffix",
                     rollingNumber = historyState.totalCount,
-                    rollingSuffix = " 条",
+                    rollingPrefix = historyPrefix,
+                    rollingSuffix = historySuffix,
                     supporting = if (historyState.recordingEnabled) {
-                        "正在记录 · ${historyState.retentionPolicy.chineseLabel()}"
+                        stringResource(
+                            R.string.overview_tile_history_recording,
+                            historyState.retentionPolicy.localizedLabel(locale),
+                        )
                     } else {
-                        "记录已暂停"
+                        stringResource(R.string.overview_tile_history_paused)
                     },
                     tone = if (historyState.recordingEnabled) StatusTone.SECONDARY else StatusTone.NEUTRAL,
                     onClick = { onNavigateTab(MainTab.HISTORY) },
@@ -347,14 +399,17 @@ fun OverviewScreen(
                 QuickOverviewTile(
                     modifier = Modifier.weight(1f),
                     icon = Icons.AutoMirrored.Rounded.LibraryBooks,
-                    title = "识别词库",
+                    title = stringResource(R.string.overview_tile_rules_title),
                     value = "v${ruleState.installedVersion}",
                     rollingNumber = ruleState.installedVersion.toLong(),
                     rollingPrefix = "v",
                     supporting = when {
-                        ruleState.availableManifest != null -> "发现新版本 v${ruleState.availableManifest.manifest.version}"
-                        ruleState.isBuiltInSource -> "内置规则"
-                        else -> "官方订阅"
+                        ruleState.availableManifest != null -> stringResource(
+                            R.string.overview_tile_rules_update,
+                            ruleState.availableManifest.manifest.version,
+                        )
+                        ruleState.isBuiltInSource -> stringResource(R.string.overview_tile_rules_builtin)
+                        else -> stringResource(R.string.overview_tile_rules_subscribed)
                     },
                     tone = if (ruleState.availableManifest != null) StatusTone.WARNING else StatusTone.TERTIARY,
                     onClick = { onNavigateTab(MainTab.APPS_AND_RULES) },
@@ -362,78 +417,191 @@ fun OverviewScreen(
             }
         }
 
-        // Single-row native test OTP sender card
+        // Test senders card: OTP + Simulated Download Progress
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             color = scheme.surfaceContainerLow,
             border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.42f)),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = scheme.primaryContainer,
-                    contentColor = scheme.onPrimaryContainer,
+            Column {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_capsule),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                    Surface(
+                        modifier = Modifier.size(40.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = scheme.primaryContainer,
+                        contentColor = scheme.onPrimaryContainer,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_capsule),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.overview_test_otp_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        val otpMode = stringResource(
+                            if (settingsState.showOtpDirectly) {
+                                R.string.overview_test_otp_show
+                            } else {
+                                R.string.overview_test_otp_hide
+                            },
+                        )
+                        val maskSuffix = if (settingsState.maskOtpClipboardPreview) {
+                            " · ${stringResource(R.string.overview_test_otp_mask)}"
+                        } else {
+                            ""
+                        }
+                        val surfaceMode = stringResource(
+                            when {
+                                settingsState.otpOverlayEnabled && healthState.accessibilityReady ->
+                                    R.string.overview_test_otp_island
+                                settingsState.otpOverlayEnabled && healthState.overlayPermissionGranted ->
+                                    R.string.overview_test_otp_overlay
+                                else ->
+                                    R.string.overview_test_otp_system
+                            },
+                        )
+                        Text(
+                            text = "$surfaceMode · $otpMode$maskSuffix",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val testBtnInteraction = remember { MutableInteractionSource() }
+                    Button(
+                        onClick = {
+                            view.performConfirmHaptic()
+                            onPublishTestOtp()
+                        },
+                        modifier = Modifier.pressScale(testBtnInteraction),
+                        interactionSource = testBtnInteraction,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.overview_test_otp_button),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "发送测试验证码",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    val otpMode = if (settingsState.showOtpDirectly) "直接显示验证码" else "锁屏隐藏验证码"
-                    val maskSuffix = if (settingsState.maskOtpClipboardPreview) " · 复制打码" else ""
-                    val surfaceMode = when {
-                        settingsState.otpOverlayEnabled && healthState.accessibilityReady ->
-                            "顶部挖孔灵动岛一键复制"
-                        settingsState.otpOverlayEnabled && healthState.overlayPermissionGranted ->
-                            "顶部悬浮胶囊一键复制"
-                        else ->
-                            "按系统原生样式弹出"
-                    }
-                    Text(
-                        text = "$surfaceMode · $otpMode$maskSuffix",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val testBtnInteraction = remember { MutableInteractionSource() }
-                Button(
-                    onClick = {
-                        view.performConfirmHaptic()
-                        onPublishTestOtp()
-                    },
-                    modifier = Modifier.pressScale(testBtnInteraction),
-                    interactionSource = testBtnInteraction,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = scheme.outlineVariant.copy(alpha = 0.35f),
+                )
+
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("发送测试")
+                    Surface(
+                        modifier = Modifier.size(40.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = scheme.secondaryContainer,
+                        contentColor = scheme.onSecondaryContainer,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_download),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.overview_test_dl_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        val ringLabel = stringResource(
+                            if (settingsState.downloadRingMode == DownloadRingMode.SIZE) {
+                                R.string.overview_test_dl_ring_size
+                            } else {
+                                R.string.overview_test_dl_ring_percent
+                            },
+                        )
+                        val dlSurfaceMode = stringResource(
+                            when {
+                                settingsState.downloadCapsuleEnabled && healthState.accessibilityReady ->
+                                    R.string.overview_test_dl_island
+                                settingsState.downloadCapsuleEnabled && healthState.overlayPermissionGranted ->
+                                    R.string.overview_test_dl_overlay
+                                else ->
+                                    R.string.overview_test_dl_system
+                            },
+                        )
+                        Text(
+                            text = stringResource(R.string.overview_test_dl_subtitle, dlSurfaceMode, ringLabel),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val dlBtnInteraction = remember { MutableInteractionSource() }
+                    if (testDownloadRunning) {
+                        FilledTonalButton(
+                            onClick = {
+                                view.performConfirmHaptic()
+                                onToggleTestDownload()
+                            },
+                            modifier = Modifier.pressScale(dlBtnInteraction),
+                            interactionSource = dlBtnInteraction,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.overview_test_dl_stop),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                view.performConfirmHaptic()
+                                onToggleTestDownload()
+                            },
+                            modifier = Modifier.pressScale(dlBtnInteraction),
+                            interactionSource = dlBtnInteraction,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.overview_test_dl_start),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
             }
         }
 
         // Recent Activity section (single source of truth on Overview)
         SectionLabel(
-            title = "最近活动",
-            subtitle = "仅记录处理摘要，不保存明文验证码",
+            title = stringResource(R.string.overview_recent_title),
+            subtitle = stringResource(R.string.overview_recent_subtitle),
             trailing = {
                 TextButton(onClick = onNavigateToSettingsPermissions) {
-                    Text("完整诊断")
+                    Text(
+                        text = stringResource(R.string.overview_recent_diagnostics),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             },
         )
@@ -454,6 +622,8 @@ private fun QuickOverviewTile(
     rollingPrefix: String = "",
     rollingSuffix: String = "",
 ) {
+    val context = LocalContext.current
+    val locale = context.activeLocale()
     val scheme = MaterialTheme.colorScheme
     val semantic = FluidTheme.semanticColors
     val reducedMotion = rememberReducedMotion()
@@ -525,6 +695,8 @@ private fun QuickOverviewTile(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = supporting,
@@ -540,9 +712,11 @@ private fun QuickOverviewTile(
 @Composable
 fun RecentActivityCard(diagnostics: DiagnosticsSnapshot) {
     val context = LocalContext.current
+    val locale = context.activeLocale()
     val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
-    val lastPkgLabel = androidx.compose.runtime.remember(diagnostics.lastNotificationPackage) {
-        val pkg = diagnostics.lastNotificationPackage ?: return@remember "尚无通知记录"
+    val noNotifLabel = stringResource(R.string.overview_recent_no_notif)
+    val lastPkgLabel = androidx.compose.runtime.remember(diagnostics.lastNotificationPackage, noNotifLabel) {
+        val pkg = diagnostics.lastNotificationPackage ?: return@remember noNotifLabel
         runCatching {
             val info = context.packageManager.getApplicationInfo(pkg, 0)
             "${context.packageManager.getApplicationLabel(info)} ($pkg)"
@@ -551,27 +725,33 @@ fun RecentActivityCard(diagnostics: DiagnosticsSnapshot) {
     TonalSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ActivityRow(
-                label = "监听服务",
-                value = if (diagnostics.listenerConnected) "已连接" else "未连接",
-                timeText = RelativeTimeFormatter.format(diagnostics.listenerChangedAt),
+                label = stringResource(R.string.overview_recent_listener),
+                value = stringResource(
+                    if (diagnostics.listenerConnected) {
+                        R.string.overview_recent_connected
+                    } else {
+                        R.string.overview_recent_disconnected
+                    },
+                ),
+                timeText = RelativeTimeFormatter.format(diagnostics.listenerChangedAt, locale = locale),
             )
             HorizontalDivider(color = dividerColor)
             ActivityRow(
-                label = "最近通知来源",
+                label = stringResource(R.string.overview_recent_source),
                 value = lastPkgLabel,
-                timeText = RelativeTimeFormatter.format(diagnostics.lastNotificationAt),
+                timeText = RelativeTimeFormatter.format(diagnostics.lastNotificationAt, locale = locale),
             )
             HorizontalDivider(color = dividerColor)
             ActivityRow(
-                label = "最近规则解析",
-                value = humanParseOutcome(diagnostics.lastParseOutcome),
-                timeText = RelativeTimeFormatter.format(diagnostics.lastParseAt),
+                label = stringResource(R.string.overview_recent_parse),
+                value = humanParseOutcome(context, diagnostics.lastParseOutcome),
+                timeText = RelativeTimeFormatter.format(diagnostics.lastParseAt, locale = locale),
             )
             HorizontalDivider(color = dividerColor)
             ActivityRow(
-                label = "最近胶囊发布",
-                value = humanPublisherLabel(diagnostics.lastPublisher, diagnostics.lastPublishDetail),
-                timeText = RelativeTimeFormatter.format(diagnostics.lastPublishAt),
+                label = stringResource(R.string.overview_recent_publish),
+                value = humanPublisherLabel(context, diagnostics.lastPublisher, diagnostics.lastPublishDetail),
+                timeText = RelativeTimeFormatter.format(diagnostics.lastPublishAt, locale = locale),
             )
         }
     }
@@ -607,28 +787,30 @@ private fun ActivityRow(label: String, value: String, timeText: String) {
     }
 }
 
-internal fun humanParseOutcome(outcome: String?): String = when {
-    outcome.isNullOrBlank() -> "尚无解析记录"
-    outcome.startsWith("OTP_SUCCESS") -> "成功提取验证码 ($outcome)"
-    outcome.startsWith("OTP_AMBIGUOUS") -> "发现多个候选验证码 ($outcome)"
-    outcome == "NO_OTP" -> "未匹配到验证码"
-    outcome == "WHITELIST_NOTIFICATION" -> "按白名单正文展示"
-    outcome == "SKIPPED_NOT_WHITELISTED" -> "来源不在白名单中"
-    outcome == "SKIPPED_EMPTY_OR_GROUP_SUMMARY" -> "跳过空白或群组摘要"
-    outcome == "SKIPPED_APP_RULE" -> "命中单应用关键词过滤"
-    outcome == "SKIPPED_OTP_ONLY_NON_OTP" -> "仅验证码模式下已跳过非验证码"
-    outcome.startsWith("KNOWN_APP_SUPPRESSED_") -> "专属适配器已抑制营销通知"
-    outcome.startsWith("KNOWN_APP_") -> "专属适配器已转换实时进度"
+internal fun humanParseOutcome(context: Context, outcome: String?): String = when {
+    outcome.isNullOrBlank() -> context.getString(R.string.overview_parse_none)
+    outcome.startsWith("OTP_SUCCESS") -> context.getString(R.string.overview_parse_otp_success, outcome)
+    outcome.startsWith("OTP_AMBIGUOUS") -> context.getString(R.string.overview_parse_otp_ambiguous, outcome)
+    outcome == "NO_OTP" -> context.getString(R.string.overview_parse_no_otp)
+    outcome == "WHITELIST_NOTIFICATION" -> context.getString(R.string.overview_parse_whitelist)
+    outcome == "SKIPPED_NOT_WHITELISTED" -> context.getString(R.string.overview_parse_not_whitelisted)
+    outcome == "SKIPPED_EMPTY_OR_GROUP_SUMMARY" -> context.getString(R.string.overview_parse_empty_summary)
+    outcome == "SKIPPED_APP_RULE" -> context.getString(R.string.overview_parse_app_rule)
+    outcome == "SKIPPED_OTP_ONLY_NON_OTP" -> context.getString(R.string.overview_parse_otp_only_skipped)
+    outcome.startsWith("KNOWN_APP_SUPPRESSED_") -> context.getString(R.string.overview_parse_known_suppressed)
+    outcome.startsWith("KNOWN_APP_") -> context.getString(R.string.overview_parse_known_adapted)
+    outcome.startsWith("DOWNLOAD_PROGRESS_") -> context.getString(R.string.overview_parse_download)
     else -> outcome
 }
 
-internal fun humanPublisherLabel(publisher: String?, detail: String?): String {
-    if (publisher.isNullOrBlank()) return "尚无发布记录"
+internal fun humanPublisherLabel(context: Context, publisher: String?, detail: String?): String {
+    if (publisher.isNullOrBlank()) return context.getString(R.string.overview_pub_none)
     val readablePub = when (publisher) {
-        "OTP_DYNAMIC_ISLAND" -> "顶部挖孔灵动岛 (Dynamic Island)"
-        "AOSP_LIVE_UPDATE" -> "系统实时胶囊 (Live Update)"
-        "NOTIFICATION_FALLBACK" -> "标准通知兜底通道"
-        "PROMOTION_SETTINGS" -> "系统实时通知入口检测"
+        "OTP_DYNAMIC_ISLAND" -> context.getString(R.string.overview_pub_otp_island)
+        "DOWNLOAD_DYNAMIC_ISLAND" -> context.getString(R.string.overview_pub_dl_island)
+        "AOSP_LIVE_UPDATE" -> context.getString(R.string.overview_pub_live_update)
+        "NOTIFICATION_FALLBACK" -> context.getString(R.string.overview_pub_fallback)
+        "PROMOTION_SETTINGS" -> context.getString(R.string.overview_pub_promo_check)
         else -> publisher
     }
     return if (detail.isNullOrBlank()) readablePub else "$readablePub · $detail"

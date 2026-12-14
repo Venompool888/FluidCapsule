@@ -2,15 +2,15 @@ package io.github.venompool888.fluidcapsule.settings
 
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 
 enum class HistoryRetentionUnit(
     val storageValue: String,
-    val pickerLabel: String,
 ) {
-    DAYS("days", "天 / Days"),
-    MONTHS("months", "个月 / Months"),
-    YEARS("years", "年 / Years"),
-    FOREVER("forever", "永久 / Forever"),
+    DAYS("days"),
+    MONTHS("months"),
+    YEARS("years"),
+    FOREVER("forever"),
     ;
 
     companion object {
@@ -53,11 +53,25 @@ data class HistoryRetentionPolicy(
         HistoryRetentionUnit.FOREVER -> "永久保存 / Forever"
     }
 
-    fun chineseLabel(): String = when (unit) {
-        HistoryRetentionUnit.DAYS -> "$value 天"
-        HistoryRetentionUnit.MONTHS -> "$value 个月"
-        HistoryRetentionUnit.YEARS -> "$value 年"
-        HistoryRetentionUnit.FOREVER -> "永久保存"
+    fun localizedLabel(locale: Locale = Locale.ENGLISH): String = when (locale.appLocaleBucket()) {
+        AppLocaleBucket.ZH -> when (unit) {
+            HistoryRetentionUnit.DAYS -> "$value 天"
+            HistoryRetentionUnit.MONTHS -> "$value 个月"
+            HistoryRetentionUnit.YEARS -> "$value 年"
+            HistoryRetentionUnit.FOREVER -> "永久保存"
+        }
+        AppLocaleBucket.RU -> when (unit) {
+            HistoryRetentionUnit.DAYS -> "$value ${pickRussianPlural(value.toLong(), "день", "дня", "дней")}"
+            HistoryRetentionUnit.MONTHS -> "$value ${pickRussianPlural(value.toLong(), "месяц", "месяца", "месяцев")}"
+            HistoryRetentionUnit.YEARS -> "$value ${pickRussianPlural(value.toLong(), "год", "года", "лет")}"
+            HistoryRetentionUnit.FOREVER -> "Бессрочно"
+        }
+        AppLocaleBucket.EN -> when (unit) {
+            HistoryRetentionUnit.DAYS -> if (value == 1) "1 day" else "$value days"
+            HistoryRetentionUnit.MONTHS -> if (value == 1) "1 month" else "$value months"
+            HistoryRetentionUnit.YEARS -> if (value == 1) "1 year" else "$value years"
+            HistoryRetentionUnit.FOREVER -> "Forever"
+        }
     }
 
     companion object {

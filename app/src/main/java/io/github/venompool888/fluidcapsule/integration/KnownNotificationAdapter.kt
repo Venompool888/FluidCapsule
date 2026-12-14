@@ -1,12 +1,14 @@
 package io.github.venompool888.fluidcapsule.integration
 
 import android.content.Context
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.core.CapsuleAction
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
 import io.github.venompool888.fluidcapsule.notification.MessageDisplayFormatter
 import io.github.venompool888.fluidcapsule.notification.NormalizedNotification
+import io.github.venompool888.fluidcapsule.settings.activeLocale
 
 object KnownNotificationAdapter {
     fun adapt(
@@ -15,12 +17,14 @@ object KnownNotificationAdapter {
         showContent: Boolean,
         now: Long,
     ): KnownNotificationDecision? {
+        val locale = context.activeLocale()
         if (notification.packageName == SpeedtestTextParser.SPEEDTEST_PACKAGE) {
-            return adaptCompletedSpeedtest(notification, showContent, now)
+            return adaptCompletedSpeedtest(notification, showContent, now, locale)
         }
         val stage = NotificationStageClassifier.classify(
             notification.packageName,
             notification.combinedText,
+            locale,
         ) ?: return null
         if (stage.suppress) return KnownNotificationDecision.Suppress
 
@@ -36,7 +40,7 @@ object KnownNotificationAdapter {
         }
         val title = when (notification.packageName) {
             NotificationStageClassifier.LOCALSEND_PACKAGE -> "LocalSend"
-            NotificationStageClassifier.MEITUAN_PACKAGE -> "美团订单"
+            NotificationStageClassifier.MEITUAN_PACKAGE -> context.getString(R.string.known_meituan_title)
             else -> appLabel
         }
         val rawBody = notification.primaryText.trim()
@@ -74,6 +78,7 @@ object KnownNotificationAdapter {
         notification: NormalizedNotification,
         showContent: Boolean,
         now: Long,
+        locale: java.util.Locale,
     ): KnownNotificationDecision? {
         val snapshot = SpeedtestTextParser.parse(notification.combinedText.lines()) ?: return null
         if (snapshot.downloadMbps == null && snapshot.uploadMbps == null) return null
@@ -86,7 +91,7 @@ object KnownNotificationAdapter {
                 eventId = notification.notificationKey,
                 kind = CapsuleKind.NOTIFICATION,
                 title = notification.title.ifBlank { "Test Complete" },
-                shortText = MessageDisplayFormatter.compactChipText(snapshot.completedNotificationShortText()),
+                shortText = MessageDisplayFormatter.compactChipText(snapshot.completedNotificationShortText(locale)),
                 body = snapshot.completedNotificationBody(),
                 action = notification.contentIntent?.let(CapsuleAction::OpenOriginal) ?: CapsuleAction.None,
                 privacy = if (showContent) CapsulePrivacy.SHOW_FULL else CapsulePrivacy.HIDE_SENSITIVE,

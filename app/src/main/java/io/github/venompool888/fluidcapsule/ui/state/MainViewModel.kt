@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,12 +16,16 @@ import android.os.PersistableBundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.provider.Telephony
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.core.CapsuleAction
+import io.github.venompool888.fluidcapsule.core.CapsuleDownloadProgress
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
+import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsStore
 import io.github.venompool888.fluidcapsule.history.HistoryTransferAction
 import io.github.venompool888.fluidcapsule.history.HistoryTransferState
@@ -28,6 +33,7 @@ import io.github.venompool888.fluidcapsule.history.NotificationHistoryAppGroup
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryEntry
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryStore
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryTransfer
+import io.github.venompool888.fluidcapsule.integration.DownloadDisplayFormatter
 import io.github.venompool888.fluidcapsule.integration.NotificationStageClassifier
 import io.github.venompool888.fluidcapsule.integration.SpeedtestTextParser
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
@@ -35,6 +41,7 @@ import io.github.venompool888.fluidcapsule.keepalive.KeepAliveService
 import io.github.venompool888.fluidcapsule.notification.TencentMessageAccumulator
 import io.github.venompool888.fluidcapsule.parser.OtpParseResult
 import io.github.venompool888.fluidcapsule.parser.OtpParser
+import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
 import io.github.venompool888.fluidcapsule.publisher.PublisherRouter
 import io.github.venompool888.fluidcapsule.rules.RuleCheckResult
 import io.github.venompool888.fluidcapsule.rules.RuleInstallResult
@@ -43,18 +50,23 @@ import io.github.venompool888.fluidcapsule.rules.RuleSubscriptionPrefs
 import io.github.venompool888.fluidcapsule.rules.RuleUpdateGateway
 import io.github.venompool888.fluidcapsule.rules.RuleUpdateGatewayProvider
 import io.github.venompool888.fluidcapsule.rules.VerifiedManifest
+import io.github.venompool888.fluidcapsule.settings.AppLanguage
 import io.github.venompool888.fluidcapsule.settings.AppRule
 import io.github.venompool888.fluidcapsule.settings.AppRuleStore
 import io.github.venompool888.fluidcapsule.settings.ApplicationListCache
 import io.github.venompool888.fluidcapsule.settings.CachedApplicationEntry
+import io.github.venompool888.fluidcapsule.settings.CapsuleDisplayDuration
+import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
 import io.github.venompool888.fluidcapsule.settings.EmailAppClassifier
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
 import io.github.venompool888.fluidcapsule.settings.ThemeMode
 import io.github.venompool888.fluidcapsule.settings.UserSettings
+import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.sync.SyncConfig
 import io.github.venompool888.fluidcapsule.sync.SyncRealtimeService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,25 +78,28 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
-enum class MainTab(val label: String) {
-    OVERVIEW("概览"),
-    APPS_AND_RULES("应用与规则"),
-    HISTORY("历史"),
-    SETTINGS("设置"),
+enum class MainTab(@param:StringRes val labelRes: Int) {
+    OVERVIEW(R.string.tab_overview),
+    APPS_AND_RULES(R.string.tab_apps_and_rules),
+    HISTORY(R.string.tab_history),
+    SETTINGS(R.string.tab_settings),
 }
 
-enum class AppFilter(val label: String) {
-    ALL("全部"),
-    ENABLED("已启用"),
-    CUSTOM_RULE("已设专属规则"),
-    PROGRESS_OR_REPLY("进度与回复"),
-    EMAIL("邮箱"),
+enum class AppFilter(@param:StringRes val labelRes: Int) {
+    ALL(R.string.apps_filter_all),
+    ENABLED(R.string.apps_filter_enabled),
+    CUSTOM_RULE(R.string.apps_filter_custom),
+    PROGRESS_OR_REPLY(R.string.apps_filter_progress_reply),
+    EMAIL(R.string.apps_filter_email),
 }
 
-enum class HistorySortMode(val storageValue: String, val label: String) {
-    TIME("time", "按时间"),
-    APP_COUNT("app_count", "按软件"),
+enum class HistorySortMode(val storageValue: String, @param:StringRes val labelRes: Int) {
+    TIME("time", R.string.history_sort_time),
+    APP_COUNT("app_count", R.string.history_sort_app_count),
     ;
 
     companion object {
@@ -93,12 +108,12 @@ enum class HistorySortMode(val storageValue: String, val label: String) {
     }
 }
 
-enum class HistoryDecisionFilter(val label: String, val dbDecision: String?) {
-    ALL("全部", null),
-    PUBLISHED("已弹出胶囊", "PUBLISHED"),
-    HAS_OTP("含验证码", null),
-    FILTERED("已过滤", "FILTERED"),
-    SKIPPED("仅记录", "SKIPPED"),
+enum class HistoryDecisionFilter(@param:StringRes val labelRes: Int, val dbDecision: String?) {
+    ALL(R.string.history_filter_all, null),
+    PUBLISHED(R.string.history_filter_published, "PUBLISHED"),
+    HAS_OTP(R.string.history_filter_has_otp, null),
+    FILTERED(R.string.history_filter_filtered, "FILTERED"),
+    SKIPPED(R.string.history_filter_skipped, "SKIPPED"),
 }
 
 data class AppEntryUi(
@@ -109,7 +124,7 @@ data class AppEntryUi(
     val isEnabled: Boolean,
     val otpOnly: Boolean,
     val rule: AppRule,
-    val capabilityTags: List<String>,
+    val capabilityTagResIds: List<Int>,
     val supportsProgressOrReply: Boolean,
 ) {
     val hasCustomRule: Boolean
@@ -132,7 +147,7 @@ data class AppsUiState(
     val cloudSmsRule: CloudSmsRuleSummary? = null,
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
-    val refreshWarning: String? = null,
+    @param:StringRes val refreshWarningRes: Int? = null,
 ) {
     val visibleEntries: List<AppEntryUi>
         get() {
@@ -153,11 +168,31 @@ data class AppsUiState(
         }
 }
 
+sealed interface RuleStatusState {
+    data object NeverChecked : RuleStatusState
+    data object SubscriptionEnabled : RuleStatusState
+    data object SubscriptionDisabled : RuleStatusState
+    data object Checking : RuleStatusState
+    data class Available(val version: Int) : RuleStatusState
+    data object UpToDate : RuleStatusState
+    data class IncompatibleCheck(val version: Int) : RuleStatusState
+    data object Offline : RuleStatusState
+    data object CheckFailed : RuleStatusState
+    data object Disabled : RuleStatusState
+    data object Installing : RuleStatusState
+    data object Installed : RuleStatusState
+    data object InstallIncompatible : RuleStatusState
+    data object InstallFailed : RuleStatusState
+    data object Restoring : RuleStatusState
+    data object Restored : RuleStatusState
+    data object RestoreFailed : RuleStatusState
+}
+
 data class RuleSubscriptionUiState(
     val subscriptionEnabled: Boolean = true,
     val installedVersion: Int = 1,
     val isBuiltInSource: Boolean = true,
-    val statusText: String = "上次检查：尚未检查",
+    val statusState: RuleStatusState = RuleStatusState.NeverChecked,
     val checkInFlight: Boolean = false,
     val installInFlight: Boolean = false,
     val restoreInFlight: Boolean = false,
@@ -175,7 +210,7 @@ data class SyncSummaryState(
     val account: String = "",
     val server: String = "",
     val lastError: String = "",
-    val summaryText: String = "未连接 · 接收胶囊短信从其他手机推送的短信",
+    val summaryText: String = "",
 )
 
 data class HistoryUiState(
@@ -196,11 +231,14 @@ data class HistoryUiState(
 )
 
 data class SettingsUiState(
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColorEnabled: Boolean = false,
     val capsuleDurationMinutes: Int = 5,
     val showOtpDirectly: Boolean = true,
     val otpOverlayEnabled: Boolean = false,
+    val downloadCapsuleEnabled: Boolean = true,
+    val downloadRingMode: DownloadRingMode = DownloadRingMode.PERCENT,
     val maskOtpClipboardPreview: Boolean = false,
     val showWhitelistContent: Boolean = true,
     val keepAliveEnabled: Boolean = false,
@@ -275,7 +313,7 @@ class AppsCatalogController(
     private fun refreshAppsFromPackageManager(reSortAfterScan: Boolean) {
         if (scanInFlight) return
         scanInFlight = true
-        _state.update { it.copy(isRefreshing = true, refreshWarning = null) }
+        _state.update { it.copy(isRefreshing = true, refreshWarningRes = null) }
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { scanInstalledApplications(context) }
@@ -303,10 +341,10 @@ class AppsCatalogController(
                     current.copy(
                         isInitialLoading = false,
                         isRefreshing = false,
-                        refreshWarning = if (current.entries.isEmpty()) {
-                            "获取应用列表失败，请重新打开"
+                        refreshWarningRes = if (current.entries.isEmpty()) {
+                            R.string.apps_scan_failed_empty
                         } else {
-                            "获取失败，正在显示上次的应用列表"
+                            R.string.apps_scan_failed_cached
                         },
                     )
                 }
@@ -349,7 +387,7 @@ class AppsCatalogController(
                 isEnabled = cached.packageName in selected,
                 otpOnly = cached.packageName in otpOnlyPackages,
                 rule = rule,
-                capabilityTags = capabilities,
+                capabilityTagResIds = capabilities,
                 supportsProgressOrReply = cached.packageName in PROGRESS_OR_REPLY_PACKAGES,
             )
         }
@@ -367,7 +405,7 @@ class AppsCatalogController(
                 ),
                 isInitialLoading = isInitialLoading,
                 isRefreshing = scanInFlight,
-                refreshWarning = if (clearWarning) null else current.refreshWarning,
+                refreshWarningRes = if (clearWarning) null else current.refreshWarningRes,
             )
         }
     }
@@ -394,17 +432,17 @@ class AppsCatalogController(
             packageName: String,
             isEmailApp: Boolean,
             isDefaultSms: Boolean,
-        ): List<String> = buildList {
-            if (isDefaultSms) add("默认短信")
-            if (isEmailApp) add("邮箱")
+        ): List<Int> = buildList {
+            if (isDefaultSms) add(R.string.apps_cap_default_sms)
+            if (isEmailApp) add(R.string.apps_cap_email)
             when (packageName) {
                 NotificationStageClassifier.MEITUAN_PACKAGE,
                 NotificationStageClassifier.LOCALSEND_PACKAGE,
-                -> add("专属进度适配")
-                SpeedtestTextParser.SPEEDTEST_PACKAGE -> add("单行测速适配")
+                -> add(R.string.apps_cap_progress)
+                SpeedtestTextParser.SPEEDTEST_PACKAGE -> add(R.string.apps_cap_speedtest)
                 TencentMessageAccumulator.WECHAT_PACKAGE,
                 TencentMessageAccumulator.QQ_PACKAGE,
-                -> add("多条消息重建与快捷回复")
+                -> add(R.string.apps_cap_tencent)
             }
         }
 
@@ -471,6 +509,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var savedStateRestored = false
     private val historyQuerySeq = AtomicLong(0L)
     private val permissionsFocusSeq = AtomicInteger(0)
+    private val testDownloadSessionCounter = AtomicLong(100_000L)
+    private var testDownloadJob: Job? = null
+    private var activeTestDownloadEventId: String? = null
+
+    private val _testDownloadRunning = MutableStateFlow(false)
+    val testDownloadRunning: StateFlow<Boolean> = _testDownloadRunning.asStateFlow()
 
     val historyTransfer = NotificationHistoryTransfer(app)
     val appsCatalog = AppsCatalogController(app, viewModelScope)
@@ -530,6 +574,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        testDownloadJob?.cancel()
         historyTransfer.detach()
         historyTransfer.close()
         rulesExecutor.shutdownNow()
@@ -617,6 +662,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _syncSummary.value = readSyncSummary()
     }
 
+    fun setAppLanguage(language: AppLanguage) {
+        if (AppLanguage.current(app) == language) return
+        AppLanguage.apply(app, language)
+        _settingsState.update { it.copy(appLanguage = language) }
+        refreshHealth()
+        refreshSyncSummary()
+        appsCatalog.refreshRulesInPlace()
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         if (UserSettings.themeMode(app) == mode) return
         UserSettings.setThemeMode(app, mode)
@@ -643,6 +697,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setOtpOverlayEnabled(enabled: Boolean) {
         UserSettings.setOtpOverlayEnabled(app, enabled)
         _settingsState.update { it.copy(otpOverlayEnabled = enabled) }
+    }
+
+    fun setDownloadCapsuleEnabled(enabled: Boolean) {
+        UserSettings.setDownloadCapsuleEnabled(app, enabled)
+        _settingsState.update { it.copy(downloadCapsuleEnabled = enabled) }
+    }
+
+    fun setDownloadRingMode(mode: DownloadRingMode) {
+        if (UserSettings.downloadRingMode(app) == mode) return
+        UserSettings.setDownloadRingMode(app, mode)
+        _settingsState.update { it.copy(downloadRingMode = mode) }
     }
 
     fun setMaskOtpClipboardPreview(enabled: Boolean) {
@@ -674,12 +739,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app,
             CapsuleEvent(
                 sourcePackage = app.packageName,
-                sourceLabel = "流体胶囊",
+                sourceLabel = app.getString(R.string.app_name),
                 eventId = UUID.randomUUID().toString(),
                 kind = CapsuleKind.OTP,
-                title = "测试验证码",
+                title = app.getString(R.string.vm_test_otp_title),
                 shortText = "482913",
-                body = "5 分钟内有效 · 点击复制",
+                body = app.getString(R.string.listener_otp_valid_fmt, 5),
                 action = CapsuleAction.CopySensitiveText("482913"),
                 privacy = if (showDirectly) CapsulePrivacy.SHOW_FULL else CapsulePrivacy.HIDE_SENSITIVE,
                 createdAtMillis = now,
@@ -691,10 +756,171 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return if (UserSettings.otpOverlayEnabled(app) &&
             (KeepAliveAccessibilityService.activeInstance() != null || Settings.canDrawOverlays(app))
         ) {
-            "已发送测试验证码（482913），可点顶部灵动岛直接复制"
+            app.getString(R.string.vm_test_otp_sent_island)
         } else {
-            "已发送测试验证码（482913），请看状态栏原生样式"
+            app.getString(R.string.vm_test_otp_sent_system)
         }
+    }
+
+    fun toggleTestDownload(): String {
+        if (testDownloadJob?.isActive == true) {
+            testDownloadJob?.cancel()
+            testDownloadJob = null
+            _testDownloadRunning.value = false
+            val existingId = activeTestDownloadEventId
+            activeTestDownloadEventId = null
+            if (existingId != null) {
+                CapsuleCoordinator.consume(app, existingId)
+            }
+            refreshHealth()
+            return app.getString(R.string.vm_test_dl_stopped)
+        }
+
+        val eventId = "test:download:${UUID.randomUUID()}"
+        val sessionId = testDownloadSessionCounter.getAndIncrement()
+        val totalBytes = 1_200_000_000L
+        val downloadIcon = Icon.createWithResource(app, R.drawable.ic_download)
+        activeTestDownloadEventId = eventId
+        _testDownloadRunning.value = true
+
+        testDownloadJob = viewModelScope.launch {
+            try {
+                // Step 1: initial indeterminate preparation stage
+                publishSimulatedDownloadEvent(
+                    eventId = eventId,
+                    sessionId = sessionId,
+                    icon = downloadIcon,
+                    status = DownloadStatus.ACTIVE,
+                    fraction = null,
+                    downloadedBytes = null,
+                    totalBytes = totalBytes,
+                    etaSeconds = null,
+                    indeterminate = true,
+                )
+                refreshHealth()
+                delay(700L)
+
+                // Step 2: active determinate progress ticks
+                val totalSteps = 16
+                val stepDelayMs = 450L
+                for (step in 1..totalSteps) {
+                    val fraction = (0.04f + 0.94f * (step.toFloat() / totalSteps.toFloat())).coerceIn(0.04f, 0.98f)
+                    val downloadedBytes = (totalBytes.toDouble() * fraction.toDouble()).roundToLong()
+                    val remainingSeconds = ceil((totalSteps - step + 1) * stepDelayMs / 1000.0).toLong().coerceAtLeast(1L)
+                    publishSimulatedDownloadEvent(
+                        eventId = eventId,
+                        sessionId = sessionId,
+                        icon = downloadIcon,
+                        status = DownloadStatus.ACTIVE,
+                        fraction = fraction,
+                        downloadedBytes = downloadedBytes,
+                        totalBytes = totalBytes,
+                        etaSeconds = remainingSeconds,
+                        indeterminate = false,
+                    )
+                    val latestMode = UserSettings.downloadRingMode(app)
+                    if (_settingsState.value.downloadRingMode != latestMode) {
+                        _settingsState.update { it.copy(downloadRingMode = latestMode) }
+                    }
+                    delay(stepDelayMs)
+                }
+
+                // Step 3: completion morph
+                publishSimulatedDownloadEvent(
+                    eventId = eventId,
+                    sessionId = sessionId,
+                    icon = downloadIcon,
+                    status = DownloadStatus.COMPLETED,
+                    fraction = 1f,
+                    downloadedBytes = totalBytes,
+                    totalBytes = totalBytes,
+                    etaSeconds = 0L,
+                    indeterminate = false,
+                )
+                refreshHealth()
+            } finally {
+                _testDownloadRunning.value = false
+                if (activeTestDownloadEventId == eventId) {
+                    activeTestDownloadEventId = null
+                }
+            }
+        }
+
+        return if (UserSettings.downloadCapsuleEnabled(app) &&
+            (KeepAliveAccessibilityService.activeInstance() != null || Settings.canDrawOverlays(app))
+        ) {
+            app.getString(R.string.vm_test_dl_started_island)
+        } else {
+            app.getString(R.string.vm_test_dl_started_system)
+        }
+    }
+
+    private fun publishSimulatedDownloadEvent(
+        eventId: String,
+        sessionId: Long,
+        icon: Icon,
+        status: DownloadStatus,
+        fraction: Float?,
+        downloadedBytes: Long?,
+        totalBytes: Long,
+        etaSeconds: Long?,
+        indeterminate: Boolean,
+    ) {
+        val now = System.currentTimeMillis()
+        val locale = app.activeLocale()
+        val ringMode = UserSettings.downloadRingMode(app)
+        val percent = when {
+            status == DownloadStatus.COMPLETED -> 100
+            fraction != null -> (fraction * 100f).roundToInt().coerceIn(0, 100)
+            else -> null
+        }
+        val progressModel = CapsuleDownloadProgress(
+            status = status,
+            fraction = fraction,
+            percent = percent,
+            downloadedBytes = downloadedBytes,
+            totalBytes = totalBytes,
+            etaSeconds = etaSeconds,
+            itemLabel = "4K_Demo.mp4",
+            sessionId = sessionId,
+        )
+        val etaText = DownloadDisplayFormatter.formatEtaCompact(etaSeconds, status, indeterminate, locale)
+        val sizeSummary = DownloadDisplayFormatter.formatSizeSummary(downloadedBytes, totalBytes, locale)
+        val body = listOfNotNull(
+            etaText,
+            percent?.let { if (status == DownloadStatus.ACTIVE) "$it%" else null },
+            sizeSummary,
+        ).joinToString(" · ")
+        val shortText = DownloadDisplayFormatter.formatShortChipText(progressModel, ringMode, indeterminate, locale)
+        val ttlMillis = if (status == DownloadStatus.ACTIVE) 5 * 60_000L else 8_000L
+
+        PublisherRouter.publish(
+            app,
+            CapsuleEvent(
+                sourcePackage = app.packageName,
+                sourceLabel = app.getString(R.string.vm_test_dl_source),
+                sourceSmallIcon = icon,
+                eventId = eventId,
+                kind = CapsuleKind.CUSTOM,
+                title = if (status == DownloadStatus.COMPLETED) {
+                    app.getString(R.string.vm_test_dl_title_done)
+                } else {
+                    app.getString(R.string.vm_test_dl_title_active)
+                },
+                shortText = shortText,
+                body = body,
+                action = CapsuleAction.None,
+                privacy = CapsulePrivacy.SHOW_FULL,
+                createdAtMillis = now,
+                expiresAtMillis = now + ttlMillis,
+                dedupeKey = eventId,
+                progress = fraction?.let { (it * 1_000f).roundToInt().coerceIn(0, 1_000) },
+                progressMax = 1_000,
+                progressIndeterminate = indeterminate && fraction == null,
+                sourcePostedAtMillis = now,
+                downloadProgress = progressModel,
+            ),
+        )
     }
 
     fun copyTextToClipboard(label: String, value: String, sensitive: Boolean): String {
@@ -707,9 +933,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         app.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
         return when {
-            sensitive && masked -> "已复制验证码 $value（已隐藏系统剪贴板预览）"
-            sensitive -> "已复制验证码 $value"
-            else -> "已复制内容"
+            sensitive && masked -> app.getString(R.string.vm_copied_otp_masked, value)
+            sensitive -> app.getString(R.string.vm_copied_otp, value)
+            else -> app.getString(R.string.common_content_copied)
         }
     }
 
@@ -720,7 +946,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _ruleState.update {
             it.copy(
                 subscriptionEnabled = enabled,
-                statusText = if (enabled) "已开启规则订阅" else "已关闭自动检查；仍可手动检查",
+                statusState = if (enabled) {
+                    RuleStatusState.SubscriptionEnabled
+                } else {
+                    RuleStatusState.SubscriptionDisabled
+                },
             )
         }
         if (enabled) checkRuleUpdates(force = false)
@@ -729,7 +959,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun checkRuleUpdates(force: Boolean) {
         val current = _ruleState.value
         if (current.checkInFlight || (!force && !rulePrefs.subscriptionEnabled)) return
-        _ruleState.update { it.copy(checkInFlight = true, statusText = "正在检查规则…") }
+        _ruleState.update { it.copy(checkInFlight = true, statusState = RuleStatusState.Checking) }
         rulesExecutor.execute {
             val result = runCatching { ruleGateway.check(force) }.getOrDefault(RuleCheckResult.Failed)
             viewModelScope.launch(Dispatchers.Main.immediate) {
@@ -749,7 +979,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             state.copy(
                                 checkInFlight = false,
                                 availableManifest = result.manifest,
-                                statusText = "发现规则版本 $version",
+                                statusState = RuleStatusState.Available(version),
                                 pendingUpdateDialog = if (showDialog) result.manifest else state.pendingUpdateDialog,
                             )
                         }
@@ -761,7 +991,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 availableManifest = null,
                                 installedVersion = result.version,
                                 isBuiltInSource = result.version <= 1 && it.isBuiltInSource,
-                                statusText = "规则已是最新版本",
+                                statusState = RuleStatusState.UpToDate,
                             )
                         }
                     }
@@ -769,18 +999,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _ruleState.update {
                             it.copy(
                                 checkInFlight = false,
-                                statusText = "规则 ${result.version} 需要更新的应用版本",
+                                statusState = RuleStatusState.IncompatibleCheck(result.version),
                             )
                         }
                     }
                     RuleCheckResult.Offline -> {
-                        _ruleState.update { it.copy(checkInFlight = false, statusText = "离线，稍后可重试") }
+                        _ruleState.update { it.copy(checkInFlight = false, statusState = RuleStatusState.Offline) }
                     }
                     RuleCheckResult.Failed -> {
-                        _ruleState.update { it.copy(checkInFlight = false, statusText = "检查失败，请稍后重试") }
+                        _ruleState.update { it.copy(checkInFlight = false, statusState = RuleStatusState.CheckFailed) }
                     }
                     RuleCheckResult.Disabled -> {
-                        _ruleState.update { it.copy(checkInFlight = false, statusText = "已关闭自动检查") }
+                        _ruleState.update { it.copy(checkInFlight = false, statusState = RuleStatusState.Disabled) }
                     }
                 }
             }
@@ -793,7 +1023,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 installInFlight = true,
                 pendingUpdateDialog = null,
-                statusText = "正在验证并安装规则…",
+                statusState = RuleStatusState.Installing,
             )
         }
         rulesExecutor.execute {
@@ -806,15 +1036,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             availableManifest = null,
                             installedVersion = result.version,
                             isBuiltInSource = false,
-                            statusText = "规则已更新",
+                            statusState = RuleStatusState.Installed,
                         )
                         RuleInstallResult.Incompatible -> current.copy(
                             installInFlight = false,
-                            statusText = "当前应用版本无法安装此规则",
+                            statusState = RuleStatusState.InstallIncompatible,
                         )
                         RuleInstallResult.Failed -> current.copy(
                             installInFlight = false,
-                            statusText = "更新失败，原有规则仍可使用",
+                            statusState = RuleStatusState.InstallFailed,
                         )
                     }
                 }
@@ -833,7 +1063,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restoreBuiltInRules() {
         if (_ruleState.value.restoreInFlight) return
-        _ruleState.update { it.copy(restoreInFlight = true, statusText = "正在恢复内置规则…") }
+        _ruleState.update { it.copy(restoreInFlight = true, statusState = RuleStatusState.Restoring) }
         rulesExecutor.execute {
             val success = runCatching { ruleGateway.restoreBuiltIn() }.isSuccess
             viewModelScope.launch(Dispatchers.Main.immediate) {
@@ -844,12 +1074,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             availableManifest = null,
                             installedVersion = 1,
                             isBuiltInSource = true,
-                            statusText = "已恢复内置规则",
+                            statusState = RuleStatusState.Restored,
                         )
                     } else {
                         current.copy(
                             restoreInFlight = false,
-                            statusText = "恢复失败，请重试",
+                            statusState = RuleStatusState.RestoreFailed,
                         )
                     }
                 }
@@ -863,7 +1093,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         UserSettings.setNotificationHistoryEnabled(app, enabled)
         _historyState.update { it.copy(recordingEnabled = enabled) }
         refreshHistory()
-        return if (enabled) "已开始记录新通知" else "已停止记录，原有历史已保留"
+        return app.getString(
+            if (enabled) R.string.history_recording_on else R.string.history_recording_off,
+        )
     }
 
     fun setRetentionPolicy(policy: HistoryRetentionPolicy, onResult: (String) -> Unit) {
@@ -872,7 +1104,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             onSuccess = {
                 _historyState.update { it.copy(retentionPolicy = policy) }
                 refreshHistory()
-                "历史将${if (policy.unit == io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit.FOREVER) "永久保存" else "保留 ${policy.chineseLabel()}"}"
+                if (policy.unit == io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit.FOREVER) {
+                    app.getString(R.string.history_retention_saved_forever)
+                } else {
+                    app.getString(
+                        R.string.history_retention_saved,
+                        policy.localizedLabel(app.activeLocale()),
+                    )
+                }
             },
             onResult = onResult,
         )
@@ -928,7 +1167,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(packageRecordHistory = it.packageRecordHistory + (sourcePackage to recordHistory))
         }
         appsCatalog.refreshRulesInPlace()
-        return if (recordHistory) "已恢复记录该应用通知" else "已停止记录该应用新通知"
+        return app.getString(
+            if (recordHistory) R.string.history_pkg_record_on else R.string.history_pkg_record_off,
+        )
     }
 
     fun deleteHistoryEntry(id: Long, onResult: (String) -> Unit) {
@@ -936,7 +1177,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             work = { NotificationHistoryStore.deleteEntry(app, id) },
             onSuccess = {
                 refreshHistory()
-                "已删除该条通知记录"
+                app.getString(R.string.history_entry_deleted)
             },
             onResult = onResult,
         )
@@ -953,7 +1194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 refreshHistory()
-                "已删除 $deleted 条历史"
+                app.resources.getQuantityString(R.plurals.history_deleted_count, deleted, deleted)
             },
             onResult = onResult,
         )
@@ -970,7 +1211,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 refreshHistory()
-                "已删除 $deleted 条历史"
+                app.resources.getQuantityString(R.plurals.history_deleted_count, deleted, deleted)
             },
             onResult = onResult,
         )
@@ -982,7 +1223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onResult: (String) -> Unit,
     ) {
         if (historyTransfer.state != HistoryTransferState.Idle) {
-            onResult("通知历史正在处理，请稍后重试")
+            onResult(app.getString(R.string.history_busy_retry))
             return
         }
         historyMutationExecutor.execute {
@@ -990,7 +1231,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch(Dispatchers.Main.immediate) {
                 val message = result.fold(
                     onSuccess = onSuccess,
-                    onFailure = { it.message ?: "通知历史操作失败，请稍后重试" },
+                    onFailure = { it.message ?: app.getString(R.string.history_operation_failed) },
                 )
                 onResult(message)
             }
@@ -1181,11 +1422,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun readSettingsState(): SettingsUiState = SettingsUiState(
+        appLanguage = AppLanguage.current(app),
         themeMode = UserSettings.themeMode(app),
         dynamicColorEnabled = UserSettings.dynamicColorEnabled(app),
         capsuleDurationMinutes = UserSettings.capsuleDisplayDurationMinutes(app),
         showOtpDirectly = UserSettings.showOtpDirectly(app),
         otpOverlayEnabled = UserSettings.otpOverlayEnabled(app),
+        downloadCapsuleEnabled = UserSettings.downloadCapsuleEnabled(app),
+        downloadRingMode = UserSettings.downloadRingMode(app),
         maskOtpClipboardPreview = UserSettings.maskOtpClipboardPreview(app),
         showWhitelistContent = UserSettings.showWhitelistContent(app),
         keepAliveEnabled = UserSettings.keepAliveEnabled(app),
@@ -1197,10 +1441,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val live = connected && SyncRealtimeService.connected
         val reconnecting = connected && !live && config.lastError.isNotBlank()
         val summary = when {
-            !connected -> "未连接 · 接收胶囊短信从其他手机推送的短信"
-            live -> "实时接收已连接"
-            reconnecting -> "重连中：${config.lastError}"
-            else -> "正在连接实时接收…"
+            !connected -> app.getString(R.string.sync_summary_disconnected)
+            live -> app.getString(R.string.sync_summary_live)
+            reconnecting -> app.getString(R.string.sync_summary_reconnecting, config.lastError)
+            else -> app.getString(R.string.sync_summary_connecting)
         }
         return SyncSummaryState(
             isConnected = connected,

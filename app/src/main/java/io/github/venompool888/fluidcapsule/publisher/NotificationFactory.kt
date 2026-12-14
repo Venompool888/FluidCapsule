@@ -19,6 +19,7 @@ import io.github.venompool888.fluidcapsule.core.CapsuleAction
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
+import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import io.github.venompool888.fluidcapsule.notification.TencentMessageAccumulator
 import io.github.venompool888.fluidcapsule.settings.EmailAppClassifier
 
@@ -93,10 +94,10 @@ internal object NotificationFactory {
         manager.createNotificationChannel(
             NotificationChannel(
                 CAPSULE_CHANNEL_ID,
-                "流体胶囊事件",
+                context.getString(R.string.channel_capsule_name),
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "验证码与其他实时胶囊事件"
+                description = context.getString(R.string.channel_capsule_desc)
                 setSound(null, null)
                 enableVibration(false)
             },
@@ -104,10 +105,10 @@ internal object NotificationFactory {
         manager.createNotificationChannel(
             NotificationChannel(
                 CAPSULE_QUIET_CHANNEL_ID,
-                "流体胶囊静默更新",
+                context.getString(R.string.channel_capsule_quiet_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "悬浮胶囊弹出时在状态栏静默保留实时胶囊"
+                description = context.getString(R.string.channel_capsule_quiet_desc)
                 setSound(null, null)
                 enableVibration(false)
             },
@@ -115,10 +116,10 @@ internal object NotificationFactory {
         manager.createNotificationChannel(
             NotificationChannel(
                 KEEP_ALIVE_CHANNEL_ID,
-                "后台保活",
+                context.getString(R.string.channel_keepalive_name),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "维持用户启用的通知监听与胶囊更新"
+                description = context.getString(R.string.channel_keepalive_desc)
             },
         )
     }
@@ -139,7 +140,7 @@ internal object NotificationFactory {
         val whenMillis = resolveWhenMillis(event, nowMillis)
         val timeoutAfter = (event.expiresAtMillis - nowMillis).coerceAtLeast(1_000L)
         // Android also sends the delete intent when the capsule times out, so it carries the
-        // timeout; the 关闭 button gets its own intent that always counts as the user's choice.
+        // timeout; the Dismiss button gets its own intent that always counts as the user's choice.
         val deleteIntent = dismissPendingIntent(context, event, nowMillis + timeoutAfter)
         val dismissIntent = dismissPendingIntent(context, event, timesOutAtMillis = null)
         val clickIntent = when (val action = event.action) {
@@ -160,7 +161,11 @@ internal object NotificationFactory {
                     .setAction(OpenOriginalActivity.ACTION_OPEN_ORIGINAL)
                     .putExtra(OpenOriginalActivity.EXTRA_ORIGINAL_INTENT, action.pendingIntent)
                     .putExtra(OpenOriginalActivity.EXTRA_SOURCE_PACKAGE, event.sourcePackage)
-                    .putExtra(OpenOriginalActivity.EXTRA_EVENT_ID, event.eventId),
+                    .putExtra(OpenOriginalActivity.EXTRA_EVENT_ID, event.eventId)
+                    .putExtra(
+                        OpenOriginalActivity.EXTRA_CONSUME_ON_OPEN,
+                        event.downloadProgress?.status != DownloadStatus.ACTIVE,
+                    ),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             CapsuleAction.None -> null
@@ -177,16 +182,19 @@ internal object NotificationFactory {
             .setDeleteIntent(deleteIntent)
             .setColor(accentColor)
             .setCategory(
-                if (event.kind == CapsuleKind.NOTIFICATION) {
-                    Notification.CATEGORY_MESSAGE
-                } else {
-                    Notification.CATEGORY_STATUS
+                when {
+                    event.downloadProgress != null -> Notification.CATEGORY_PROGRESS
+                    event.kind == CapsuleKind.NOTIFICATION -> Notification.CATEGORY_MESSAGE
+                    else -> Notification.CATEGORY_STATUS
                 },
             )
             .setVisibility(
                 if (showFull) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE,
             )
-            .setOngoing(true)
+            .setOngoing(
+                event.downloadProgress?.status != DownloadStatus.COMPLETED &&
+                    event.downloadProgress?.status != DownloadStatus.FAILED,
+            )
             .setOnlyAlertOnce(onlyAlertOnce)
             .setAllowSystemGeneratedContextualActions(true)
             .setWhen(whenMillis)
@@ -205,9 +213,9 @@ internal object NotificationFactory {
 
         if (!showFull) {
             val publicTitle = when (event.kind) {
-                CapsuleKind.OTP -> "收到验证码"
-                CapsuleKind.VERIFICATION -> "收到验证请求"
-                else -> "${event.title} 有新通知"
+                CapsuleKind.OTP -> context.getString(R.string.notif_public_otp_title)
+                CapsuleKind.VERIFICATION -> context.getString(R.string.notif_public_verification_title)
+                else -> context.getString(R.string.notif_public_other_title, event.title)
             }
             builder.setPublicVersion(
                 Notification.Builder(context, channelId)
@@ -220,7 +228,7 @@ internal object NotificationFactory {
                     }
                     .setColor(accentColor)
                     .setContentTitle(publicTitle)
-                    .setContentText("解锁后查看")
+                    .setContentText(context.getString(R.string.notif_public_unlock_hint))
                     .setShowWhen(false)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .build(),
@@ -249,25 +257,25 @@ internal object NotificationFactory {
             builder.addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(context, R.drawable.ic_open_in_new),
-                    "打开验证链接",
+                    context.getString(R.string.notif_action_open_link),
                     verificationPendingIntent(context, event, event.verificationUrl),
                 ).build(),
             )
             count++
         }
         if (event.kind == CapsuleKind.VERIFICATION && primaryIntent != null && count < MAX_VISIBLE_ACTIONS) {
-            val (label, iconRes) = when {
+            val (labelRes, iconRes) = when {
                 event.action is CapsuleAction.OpenVerificationLink ->
-                    "打开验证链接" to R.drawable.ic_open_in_new
+                    R.string.notif_action_open_link to R.drawable.ic_open_in_new
                 EmailAppClassifier.isEmailApp(event.sourcePackage, emptySet()) ->
-                    "查看验证邮件" to R.drawable.ic_mail
+                    R.string.notif_action_view_email to R.drawable.ic_mail
                 else ->
-                    "查看验证消息" to R.drawable.ic_message
+                    R.string.notif_action_view_message to R.drawable.ic_message
             }
             builder.addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(context, iconRes),
-                    label,
+                    context.getString(labelRes),
                     primaryIntent,
                 ).build(),
             )
@@ -297,7 +305,7 @@ internal object NotificationFactory {
                 builder.addAction(
                     Notification.Action.Builder(
                         Icon.createWithResource(context, R.drawable.ic_reply),
-                        "打开回复",
+                        context.getString(R.string.notif_action_open_reply),
                         primaryIntent,
                     ).build(),
                 )
@@ -315,7 +323,7 @@ internal object NotificationFactory {
     ): Notification.Action =
         Notification.Action.Builder(
             Icon.createWithResource(context, R.drawable.ic_content_copy),
-            "复制验证码",
+            context.getString(R.string.notif_action_copy_otp),
             pendingIntent,
         ).build()
 
@@ -353,7 +361,7 @@ internal object NotificationFactory {
     ): Notification.Action =
         Notification.Action.Builder(
             Icon.createWithResource(context, R.drawable.ic_close),
-            "关闭",
+            context.getString(R.string.notif_action_dismiss),
             pendingIntent,
         )
             .setSemanticAction(Notification.Action.SEMANTIC_ACTION_DELETE)
@@ -407,7 +415,11 @@ internal object NotificationFactory {
             .putExtra(ReplyActivity.EXTRA_EVENT_ID, event.eventId)
             .putExtra(
                 ReplyActivity.EXTRA_ORIGINAL_MESSAGE,
-                if (event.privacy == CapsulePrivacy.SHOW_FULL) event.body else "内容已隐藏",
+                if (event.privacy == CapsulePrivacy.SHOW_FULL) {
+                    event.body
+                } else {
+                    context.getString(R.string.notif_content_hidden)
+                },
             )
             .putStringArrayListExtra(
                 ReplyActivity.EXTRA_SMART_REPLIES,

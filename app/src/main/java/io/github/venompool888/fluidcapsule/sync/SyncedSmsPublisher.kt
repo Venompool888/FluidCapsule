@@ -14,9 +14,13 @@ import io.github.venompool888.fluidcapsule.parser.OtpPresentationFormatter
 import io.github.venompool888.fluidcapsule.publisher.PublisherRouter
 import io.github.venompool888.fluidcapsule.rules.RulePack
 import io.github.venompool888.fluidcapsule.rules.RuleRuntime
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
 import io.github.venompool888.fluidcapsule.settings.AppRuleStore
 import io.github.venompool888.fluidcapsule.settings.UserSettings
+import io.github.venompool888.fluidcapsule.settings.activeLocale
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import org.json.JSONObject
+import java.util.Locale
 
 data class SyncedSmsDisplay(
     val packageName: String,
@@ -28,6 +32,7 @@ data class SyncedSmsDisplay(
     val priority: Int = 0,
     val showContent: Boolean = true,
     val sourceSmallIcon: Icon? = null,
+    val locale: Locale = Locale.ENGLISH,
 )
 
 object SyncedSmsPublisher {
@@ -43,6 +48,7 @@ object SyncedSmsPublisher {
             priority = appRule.priority,
             showContent = AppRuleStore.showContent(context, context.packageName),
             sourceSmallIcon = Icon.createWithResource(context, R.drawable.ic_message),
+            locale = context.activeLocale(),
         )
         val event = capsule(eventId, payload, RuleRuntime.current(context), display) ?: return false
         PublisherRouter.publish(context, event)
@@ -54,8 +60,18 @@ object SyncedSmsPublisher {
         if (payload.optString("kind") != "sms" || payload.optInt("type") != 1) return null
         val address = payload.getString("address").trim()
         val body = payload.getString("body").trim()
-        require(address.isNotEmpty() && address.length <= 512 && body.length <= 60_000) { "同步短信内容无效" }
-        val sourceLabel = "短信 · ${display.sourceName}"
+        val bucket = display.locale.appLocaleBucket()
+        require(address.isNotEmpty() && address.length <= 512 && body.length <= 60_000) {
+            when (bucket) {
+                AppLocaleBucket.ZH -> "同步短信内容无效"
+                AppLocaleBucket.RU -> "Некорректное содержимое синхронизированного SMS"
+                AppLocaleBucket.EN -> "Invalid synced SMS content"
+            }
+        }
+        val sourceLabel = when (bucket) {
+            AppLocaleBucket.ZH -> "短信 · ${display.sourceName}"
+            AppLocaleBucket.RU, AppLocaleBucket.EN -> "SMS · ${display.sourceName}"
+        }
         val otp = OtpParser.parse(body, rules) as? OtpParseResult.Success
         val ttl = if (otp != null) {
             display.otpTtlOverride.takeIf { it > 0 } ?: otp.validForMinutes?.coerceIn(1, 30) ?: 5
@@ -72,14 +88,18 @@ object SyncedSmsPublisher {
             sourceSmallIcon = display.sourceSmallIcon,
             eventId = "sync:$eventId",
             kind = if (otp != null) CapsuleKind.OTP else CapsuleKind.NOTIFICATION,
-            title = if (otp != null) OtpPresentationFormatter.format(sourceLabel, address).title else address,
+            title = if (otp != null) OtpPresentationFormatter.format(sourceLabel, address, display.locale).title else address,
             // The status-bar chip shows the body only when content may be shown; otherwise the
             // sender, like whitelisted app notifications, which put their title there.
             shortText = otp?.code ?: MessageDisplayFormatter.compactChipText(
                 if (display.showContent) singleLineBody else address,
             ),
             body = if (otp != null) {
-                otp.validForMinutes?.let { "$it 分钟内有效 · 点击复制" } ?: "点击复制"
+                when (bucket) {
+                    AppLocaleBucket.ZH -> otp.validForMinutes?.let { "$it 分钟内有效 · 点击复制" } ?: "点击复制"
+                    AppLocaleBucket.RU -> otp.validForMinutes?.let { "Действует $it мин · Нажмите" } ?: "Нажмите"
+                    AppLocaleBucket.EN -> otp.validForMinutes?.let { "Valid $it min · Tap to copy" } ?: "Tap to copy"
+                }
             } else {
                 singleLineBody
             },

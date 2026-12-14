@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
 
 class CopyOtpReceiver : BroadcastReceiver() {
@@ -13,7 +14,7 @@ class CopyOtpReceiver : BroadcastReceiver() {
         if (!OtpClipboardHelper.copyOtp(context, otp)) return
 
         CapsuleCoordinator.consume(context, intent.getStringExtra(EXTRA_EVENT_ID))
-        Toast.makeText(context, "验证码已复制", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.notif_toast_otp_copied), Toast.LENGTH_SHORT).show()
     }
 
     companion object {

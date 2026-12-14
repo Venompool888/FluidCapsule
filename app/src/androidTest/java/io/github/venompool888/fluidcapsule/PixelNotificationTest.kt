@@ -111,7 +111,10 @@ class PixelNotificationTest {
         // uses the explicit promotion request, while this test's icon/privacy
         // assertions apply to both versions.
         if (Build.VERSION.SDK_INT >= 37) assertTrue(notification.hasPromotableCharacteristics())
-        assertEquals("解锁后查看", notification.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertEquals(
+            context.getString(R.string.notif_public_unlock_hint),
+            notification.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT),
+        )
     }
 
     @Test
@@ -255,7 +258,7 @@ class PixelNotificationTest {
             expiresAtMillis = now + 60_000,
             dedupeKey = "test-only:verify-link",
         )).build()
-        assertEquals("打开验证链接", linkNotification.actions.first().title.toString())
+        assertEquals(context.getString(R.string.notif_action_open_link), linkNotification.actions.first().title.toString())
         assertEquals(R.drawable.ic_open_in_new, linkNotification.actions.first().getIcon().resId)
         assertEquals(R.drawable.ic_close, linkNotification.actions[1].getIcon().resId)
         assertNotNull(linkNotification.contentIntent)
@@ -274,7 +277,7 @@ class PixelNotificationTest {
             expiresAtMillis = now + 60_000,
             dedupeKey = "test-only:verify-email",
         )).build()
-        assertEquals("查看验证邮件", emailNotification.actions.first().title.toString())
+        assertEquals(context.getString(R.string.notif_action_view_email), emailNotification.actions.first().title.toString())
         assertEquals(R.drawable.ic_mail, emailNotification.actions.first().getIcon().resId)
 
         val messageNotification = NotificationFactory.baseBuilder(context, CapsuleEvent(
@@ -291,7 +294,7 @@ class PixelNotificationTest {
             expiresAtMillis = now + 60_000,
             dedupeKey = "test-only:verify-msg",
         )).build()
-        assertEquals("查看验证消息", messageNotification.actions.first().title.toString())
+        assertEquals(context.getString(R.string.notif_action_view_message), messageNotification.actions.first().title.toString())
         assertEquals(R.drawable.ic_message, messageNotification.actions.first().getIcon().resId)
 
         val wechatNotification = NotificationFactory.baseBuilder(context, CapsuleEvent(
@@ -309,7 +312,10 @@ class PixelNotificationTest {
             dedupeKey = "test-only:wechat-reply",
         )).build()
         assertEquals(
-            listOf("打开回复", "关闭"),
+            listOf(
+                context.getString(R.string.notif_action_open_reply),
+                context.getString(R.string.notif_action_dismiss),
+            ),
             wechatNotification.actions.map { it.title.toString() },
         )
         assertEquals(
@@ -336,7 +342,10 @@ class PixelNotificationTest {
             verificationUrl = "https://example.test/verify?token=fake",
         )).build()
         assertEquals(
-            listOf("复制验证码", "打开验证链接"),
+            listOf(
+                context.getString(R.string.notif_action_copy_otp),
+                context.getString(R.string.notif_action_open_link),
+            ),
             notification.actions.map { it.title.toString() },
         )
         assertEquals(

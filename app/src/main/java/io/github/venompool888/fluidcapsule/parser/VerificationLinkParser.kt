@@ -2,6 +2,7 @@ package io.github.venompool888.fluidcapsule.parser
 
 import io.github.venompool888.fluidcapsule.rules.RulePack
 import java.net.URI
+import java.util.regex.Pattern
 
 data class VerificationLinkRequest(val url: String?)
 
@@ -53,25 +54,46 @@ object VerificationLinkParser {
                 "(?:链接|連結|按钮|按鈕)[^。！？\\n]{0,30}?" +
                 "(?:(?:完成)?(?:登录|登入)|(?:重置|重設)(?:您的|你的)?(?:密码|密碼))",
         ),
+        Pattern.compile(
+            "(?:подтвердит[еь]|подтверждени[ея]|активируйт[еь]|активаци[яи])\\s+(?:ваш[а-я]*\\s+)?" +
+                "(?:email|e-mail|эл\\.?\\s*почт[уы]|почт[уы]|аккаунт|уч[её]тн(?:ую|ой)\\s+запис[ьи]|личност[ьи]|номер(?:\\s+телефона)?|регистраци[юи])",
+            Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+        ).toRegex(),
+        Pattern.compile(
+            "(?:перейдите|нажмите|откройте)[^.!?\\n]{0,60}?(?:ссылк[уеи]|кнопк[уе])[^.!?\\n]{0,50}?" +
+                "(?:подтверд|активир|войти|входа|сброс[а-я]*\\s+парол)",
+            Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+        ).toRegex(),
+        Pattern.compile(
+            "сброс(?:ить|а)?\\s+(?:ваш\\s+)?парол[ья][^.!?\n]{0,40}?ссылк[уеи]",
+            Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+        ).toRegex(),
+        Pattern.compile(
+            "одноразов(?:ая|ой)\\s+ссылк[аи]\\s+для\\s+входа",
+            Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+        ).toRegex(),
     )
     private val urlPattern = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
-    private val unrelatedBridge = Regex(
+    private val unrelatedBridge = Pattern.compile(
         "\\b(?:privacy|policy|terms|unsubscribe|support|contact|track|guide|help|details|learn|read)\\b|" +
+            "конфиденциальност|правил|отписат|поддержк|помощ|подробн|отслеживан|" +
             "隐私|隱私|退订|退訂|帮助|幫助|详情|詳情|指南|追踪|追蹤",
-        RegexOption.IGNORE_CASE,
-    )
+        Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+    ).toRegex()
     private val sentenceBreak = Regex("[.!?。！？]")
-    private val nonRequestLead = Regex(
+    private val nonRequestLead = Pattern.compile(
         "(?:\\b(?:how\\s+to|learn\\s+to|guide\\s+to|steps\\s+to|" +
             "do\\s+not(?:\\s+need\\s+to)?|don't(?:\\s+need\\s+to)?|" +
             "no\\s+(?:longer\\s+)?need\\s+to|never|" +
             "(?:need|use)\\s+(?:your\\s+|a\\s+)?(?:second\\s+factor|authenticator|passkey|security\\s+key|device|fingerprint|face|biometrics?)\\s+to|" +
             "(?:bring|show|present|provide)\\s+(?:a\\s+|your\\s+)?(?:government[-\\s]+issued\\s+)?(?:photo\\s+)?(?:id|document|passport|licen[cs]e)\\s+to|" +
             "if\\s+(?:this\\s+was(?:n't|\\s+not)\\s+you|you\\s+did(?:n't|\\s+not)\\s+request\\s+this)|" +
-            "already|previously)\\b[,:]?|如何|怎样|怎樣|教程|指南|无需|無需|不必|不用|" +
+            "already|previously)\\b[,:]?|" +
+            "как|инструкци[яи]|руководств[оа]|не\\s+(?:нужно|требуется|нажимайте)|уже\\s+подтвержден|" +
+            "如何|怎样|怎樣|教程|指南|无需|無需|不必|不用|" +
             "请勿|請勿|不要|已完成|已经|已經|已)\\s*$",
-        RegexOption.IGNORE_CASE,
-    )
+        Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+    ).toRegex()
 
     fun parse(text: String, rules: RulePack = RulePack.EMPTY): VerificationLinkRequest? {
         if (text.isBlank()) return null

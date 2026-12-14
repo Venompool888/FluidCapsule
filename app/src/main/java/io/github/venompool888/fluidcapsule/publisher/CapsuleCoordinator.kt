@@ -5,7 +5,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
+import io.github.venompool888.fluidcapsule.core.CapsuleKind
+import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsStore
+import io.github.venompool888.fluidcapsule.overlay.DownloadCapsuleOverlayController
 import io.github.venompool888.fluidcapsule.overlay.OtpCapsuleOverlayController
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 
@@ -37,6 +40,10 @@ object CapsuleCoordinator {
             deferredSystemNotificationEventId = null
         }
         OtpCapsuleOverlayController.dismiss(targetEventId)
+        DownloadCapsuleOverlayController.dismiss(targetEventId)
+        if (targetEventId != null) {
+            DownloadCapsuleOverlayController.clearMuted(targetEventId)
+        }
         if (targetEventId == null) {
             cancelCapsule(context)
             return
@@ -50,20 +57,35 @@ object CapsuleCoordinator {
     @Synchronized
     fun removeSourceEvent(context: Context, eventId: String) {
         applicationContext = context.applicationContext
+        DownloadCapsuleOverlayController.clearMuted(eventId)
         val hasInQueue = queue.containsEvent(eventId)
-        val isOverlayActive = OtpCapsuleOverlayController.isActiveForEvent(eventId)
-        if (!hasInQueue && !isOverlayActive && deferredSystemNotificationEventId != eventId) {
+        val isOtpOverlayActive = OtpCapsuleOverlayController.isActiveForEvent(eventId)
+        val isDownloadOverlayActive = DownloadCapsuleOverlayController.isActiveForEvent(eventId)
+        if (!hasInQueue && !isOtpOverlayActive && !isDownloadOverlayActive && deferredSystemNotificationEventId != eventId) {
             return
         }
         if (deferredSystemNotificationEventId == eventId) {
             deferredSystemNotificationEventId = null
         }
         OtpCapsuleOverlayController.dismiss(eventId)
+        DownloadCapsuleOverlayController.dismiss(eventId)
         val now = System.currentTimeMillis()
         val previousVisible = visibleEventId
         val winner = queue.removeEvent(eventId, now)
         updateVisible(winner, now, resetWindow = previousVisible == eventId)
         renderAndSchedule(now)
+    }
+
+    @Synchronized
+    fun finishDownloadSourceEvent(context: Context, eventId: String) {
+        applicationContext = context.applicationContext
+        if (DownloadCapsuleOverlayController.isActiveForEvent(eventId)) {
+            DownloadCapsuleOverlayController.triggerCompletionMorph(context, eventId) { finishedId ->
+                consume(context, finishedId)
+            }
+            return
+        }
+        removeSourceEvent(context, eventId)
     }
 
     @Synchronized
@@ -74,6 +96,11 @@ object CapsuleCoordinator {
     @Synchronized
     fun onOverlayShowFailed(context: Context, eventId: String) {
         publishDeferredSystemNotification(context, eventId, suppressHeadsUp = false)
+    }
+
+    @Synchronized
+    fun onDownloadOverlayDismissedByUser(context: Context, eventId: String) {
+        publishDeferredSystemNotification(context, eventId, suppressHeadsUp = true)
     }
 
     private fun publishDeferredSystemNotification(
@@ -117,10 +144,14 @@ object CapsuleCoordinator {
             visibleUntilMillis = 0L
         } else if (changed || resetWindow) {
             val context = applicationContext ?: return
-            visibleUntilMillis = minOf(
-                winner.expiresAtMillis,
-                now + UserSettings.capsuleDisplayDurationMillis(context),
-            )
+            visibleUntilMillis = if (winner.downloadProgress?.status == DownloadStatus.ACTIVE) {
+                winner.expiresAtMillis
+            } else {
+                minOf(
+                    winner.expiresAtMillis,
+                    now + UserSettings.capsuleDisplayDurationMillis(context),
+                )
+            }
         }
     }
 
@@ -144,8 +175,14 @@ object CapsuleCoordinator {
             publishedEvent,
             onlyAlertOnce = onlyAlertOnce,
         )
+        val downloadPresentation = if (overlayPresentation == null && publishedEvent.downloadProgress != null) {
+            DownloadCapsuleOverlayController.evaluatePresentation(context, publishedEvent)
+        } else {
+            null
+        }
         when {
             overlayPresentation != null -> {
+                DownloadCapsuleOverlayController.dismiss(null)
                 deferredSystemNotificationEventId = publishedEvent.eventId
                 context.getSystemService(NotificationManager::class.java)
                     .cancel(NotificationFactory.CAPSULE_NOTIFICATION_ID)
@@ -162,17 +199,42 @@ object CapsuleCoordinator {
                     onShowFailed = { onOverlayShowFailed(context, it) },
                 )
             }
-            onlyAlertOnce && deferredSystemNotificationEventId == publishedEvent.eventId -> {
+            onlyAlertOnce &&
+                publishedEvent.kind == CapsuleKind.OTP &&
+                deferredSystemNotificationEventId == publishedEvent.eventId -> {
+                DownloadCapsuleOverlayController.dismiss(null)
                 // Dynamic Island is still owning this OTP event; keep Live Update deferred.
+            }
+            downloadPresentation != null -> {
+                OtpCapsuleOverlayController.dismissStaleNonOtp(publishedEvent)
+                deferredSystemNotificationEventId = publishedEvent.eventId
+                context.getSystemService(NotificationManager::class.java)
+                    .cancel(NotificationFactory.CAPSULE_NOTIFICATION_ID)
+                DiagnosticsStore.markPublish(
+                    context,
+                    "DOWNLOAD_DYNAMIC_ISLAND",
+                    "mode=${downloadPresentation.surfaceMode.name}, status=${downloadPresentation.status.name}",
+                )
+                DownloadCapsuleOverlayController.showOrUpdate(
+                    context = context,
+                    event = publishedEvent,
+                    presentation = downloadPresentation,
+                    onUserDismissed = { dismissedId -> onDownloadOverlayDismissedByUser(context, dismissedId) },
+                    onTerminalFinished = { finishedId -> consume(context, finishedId) },
+                    onShowFailed = { failedId ->
+                        publishDeferredSystemNotification(context, failedId, suppressHeadsUp = true)
+                    },
+                )
             }
             else -> {
                 deferredSystemNotificationEventId = null
                 OtpCapsuleOverlayController.dismissStaleNonOtp(publishedEvent)
+                DownloadCapsuleOverlayController.dismiss(null)
                 PublisherRouter.publishDirect(
                     context,
                     publishedEvent,
                     onlyAlertOnce = onlyAlertOnce,
-                    suppressHeadsUp = false,
+                    suppressHeadsUp = publishedEvent.downloadProgress != null,
                 )
             }
         }
@@ -188,6 +250,7 @@ object CapsuleCoordinator {
         alertTracker.reset()
         deferredSystemNotificationEventId = null
         OtpCapsuleOverlayController.dismiss(null)
+        DownloadCapsuleOverlayController.dismiss(null)
         context.getSystemService(NotificationManager::class.java)
             .cancel(NotificationFactory.CAPSULE_NOTIFICATION_ID)
     }

@@ -73,20 +73,26 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.settings.AppRuleActivity
+import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.ui.components.AppIconBadge
 import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.components.splitFormattedAroundNumber
 import io.github.venompool888.fluidcapsule.ui.components.summarizeRuleInline
 import io.github.venompool888.fluidcapsule.ui.state.AppEntryUi
 import io.github.venompool888.fluidcapsule.ui.state.AppFilter
 import io.github.venompool888.fluidcapsule.ui.state.AppsUiState
+import io.github.venompool888.fluidcapsule.ui.state.RuleStatusState
 import io.github.venompool888.fluidcapsule.ui.state.RuleSubscriptionUiState
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
@@ -111,7 +117,7 @@ fun AppsAndRulesScreen(
     var showRuleSheet by remember { mutableStateOf(false) }
 
     AppsAndRulesContent(
-        title = "应用与规则",
+        title = stringResource(R.string.apps_title),
         appsState = appsState,
         ruleState = ruleState,
         bottomContentPadding = bottomContentPadding,
@@ -151,6 +157,7 @@ fun AppsAndRulesContent(
     onRefreshAndSort: () -> Unit,
 ) {
     val context = LocalContext.current
+    val cloudSmsLabel = stringResource(R.string.apps_cloud_sms_label)
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -185,7 +192,7 @@ fun AppsAndRulesContent(
                         IconButton(onClick = onNavigateBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "返回",
+                                contentDescription = stringResource(R.string.common_back),
                             )
                         }
                         Column {
@@ -196,18 +203,34 @@ fun AppsAndRulesContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (isUnfiltered) {
+                                val (enabledPrefix, enabledSuffix) = splitFormattedAroundNumber(
+                                    pluralStringResource(
+                                        R.plurals.apps_enabled_count,
+                                        appsState.selectedCount,
+                                        appsState.selectedCount,
+                                    ),
+                                    appsState.selectedCount.toLong(),
+                                )
                                 RollingNumberText(
                                     number = appsState.selectedCount,
-                                    prefix = "已启用 ",
-                                    suffix = " 个应用",
+                                    prefix = enabledPrefix,
+                                    suffix = enabledSuffix,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                 )
                             } else {
+                                val (matchedPrefix, matchedSuffix) = splitFormattedAroundNumber(
+                                    pluralStringResource(
+                                        R.plurals.apps_matched_count,
+                                        visibleEntries.size,
+                                        visibleEntries.size,
+                                    ),
+                                    visibleEntries.size.toLong(),
+                                )
                                 RollingNumberText(
                                     number = visibleEntries.size,
-                                    prefix = "显示 ",
-                                    suffix = " 个匹配应用",
+                                    prefix = matchedPrefix,
+                                    suffix = matchedSuffix,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -230,27 +253,47 @@ fun AppsAndRulesContent(
                 ) {
                     when {
                         appsState.isInitialLoading && appsState.entries.isEmpty() -> Text(
-                            text = "正在加载应用…",
+                            text = stringResource(R.string.apps_loading),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = scheme.onSurfaceVariant,
                         )
-                        isUnfiltered -> RollingNumberText(
-                            number = appsState.selectedCount,
-                            prefix = "已启用 ",
-                            suffix = " 个应用",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.onSurfaceVariant,
-                        )
-                        else -> RollingNumberText(
-                            number = visibleEntries.size,
-                            prefix = "显示 ",
-                            suffix = " 个匹配应用",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.onSurfaceVariant,
-                        )
+                        isUnfiltered -> {
+                            val (enabledPrefix, enabledSuffix) = splitFormattedAroundNumber(
+                                pluralStringResource(
+                                    R.plurals.apps_enabled_count,
+                                    appsState.selectedCount,
+                                    appsState.selectedCount,
+                                ),
+                                appsState.selectedCount.toLong(),
+                            )
+                            RollingNumberText(
+                                number = appsState.selectedCount,
+                                prefix = enabledPrefix,
+                                suffix = enabledSuffix,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        else -> {
+                            val (matchedPrefix, matchedSuffix) = splitFormattedAroundNumber(
+                                pluralStringResource(
+                                    R.plurals.apps_matched_count,
+                                    visibleEntries.size,
+                                    visibleEntries.size,
+                                ),
+                                visibleEntries.size.toLong(),
+                            )
+                            RollingNumberText(
+                                number = visibleEntries.size,
+                                prefix = matchedPrefix,
+                                suffix = matchedSuffix,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -284,8 +327,10 @@ fun AppsAndRulesContent(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "词库 v${ruleState.installedVersion}",
+                                        text = stringResource(R.string.apps_rule_pack_chip, ruleState.installedVersion),
                                         style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                     if (ruleState.availableManifest != null) {
                                         Box(
@@ -310,7 +355,13 @@ fun AppsAndRulesContent(
                     onValueChange = onSearchQueryChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text("搜索应用名或包名（输入 . 显包名）") },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.apps_search_hint),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Search,
@@ -322,7 +373,7 @@ fun AppsAndRulesContent(
                             IconButton(onClick = { onSearchQueryChange("") }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Clear,
-                                    contentDescription = "清除搜索",
+                                    contentDescription = stringResource(R.string.apps_clear_search_desc),
                                 )
                             }
                         }
@@ -338,7 +389,8 @@ fun AppsAndRulesContent(
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
 
-                if (!appsState.refreshWarning.isNullOrBlank()) {
+                val warningRes = appsState.refreshWarningRes
+                if (warningRes != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -346,7 +398,7 @@ fun AppsAndRulesContent(
                         contentColor = scheme.onErrorContainer,
                     ) {
                         Text(
-                            text = appsState.refreshWarning,
+                            text = stringResource(warningRes),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         )
@@ -367,7 +419,13 @@ fun AppsAndRulesContent(
                                 chipView.performTickHaptic()
                                 onFilterChange(filter)
                             },
-                            label = { Text(filter.label) },
+                            label = {
+                                Text(
+                                    text = stringResource(filter.labelRes),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
                         )
                     }
                 }
@@ -384,7 +442,7 @@ fun AppsAndRulesContent(
                         context.startActivity(
                             Intent(context, AppRuleActivity::class.java).apply {
                                 putExtra(AppRuleActivity.EXTRA_PACKAGE, pkg)
-                                putExtra(AppRuleActivity.EXTRA_LABEL, "云同步短信")
+                                putExtra(AppRuleActivity.EXTRA_LABEL, cloudSmsLabel)
                             },
                         )
                     },
@@ -395,7 +453,7 @@ fun AppsAndRulesContent(
         item(key = "apps_list_header") {
             if (isUnfiltered) {
                 Text(
-                    text = "应用列表 · 启用后可点右侧微调规则",
+                    text = stringResource(R.string.apps_list_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -403,8 +461,8 @@ fun AppsAndRulesContent(
             } else {
                 RollingNumberText(
                     number = visibleEntries.size,
-                    prefix = "匹配结果 (",
-                    suffix = ")",
+                    prefix = stringResource(R.string.apps_matched_header_prefix),
+                    suffix = stringResource(R.string.apps_matched_header_suffix),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -421,11 +479,13 @@ fun AppsAndRulesContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = when {
-                            appsState.isInitialLoading -> "正在读取应用列表…"
-                            appsState.entries.isEmpty() -> "应用列表获取失败"
-                            else -> "没有匹配的应用"
-                        },
+                        text = stringResource(
+                            when {
+                                appsState.isInitialLoading -> R.string.apps_empty_loading
+                                appsState.entries.isEmpty() -> R.string.apps_empty_failed
+                                else -> R.string.apps_empty_no_match
+                            },
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
                     )
@@ -461,8 +521,12 @@ private fun SmsRulesCompactCard(
     cloudRuleSummary: io.github.venompool888.fluidcapsule.ui.state.CloudSmsRuleSummary?,
     onEditCloudSmsRule: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val locale = context.activeLocale()
     val scheme = MaterialTheme.colorScheme
-    val smsName = defaultSmsLabel?.takeIf { it.isNotBlank() } ?: defaultSmsPackage ?: "系统默认短信"
+    val smsName = defaultSmsLabel?.takeIf { it.isNotBlank() }
+        ?: defaultSmsPackage
+        ?: stringResource(R.string.apps_sms_default_fallback)
 
     TonalSectionCard(
         containerColor = scheme.surfaceContainerLow,
@@ -492,14 +556,14 @@ private fun SmsRulesCompactCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "默认短信 · $smsName",
+                    text = stringResource(R.string.apps_sms_default_title, smsName),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "自动提取验证码与验证链接",
+                    text = stringResource(R.string.apps_sms_default_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -542,14 +606,14 @@ private fun SmsRulesCompactCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "云同步短信规则",
+                        text = stringResource(R.string.apps_cloud_sms_rule_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = summarizeRuleInline(cloudRuleSummary.rule, cloudRuleSummary.otpOnly),
+                        text = summarizeRuleInline(cloudRuleSummary.rule, cloudRuleSummary.otpOnly, locale),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (cloudCustomized) scheme.primary else scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -558,7 +622,7 @@ private fun SmsRulesCompactCard(
                 }
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "编辑云同步短信规则",
+                    contentDescription = stringResource(R.string.apps_cloud_sms_rule_desc),
                     tint = scheme.onSurfaceVariant,
                 )
             }
@@ -600,7 +664,7 @@ private fun RefreshingIconButton(
     ) {
         Icon(
             imageVector = Icons.Rounded.Refresh,
-            contentDescription = "刷新并重排应用列表",
+            contentDescription = stringResource(R.string.apps_refresh_desc),
             tint = tint,
             modifier = Modifier.graphicsLayer { rotationZ = rotation },
         )
@@ -615,6 +679,7 @@ private fun AppWhitelistItemCard(
     onOpenRule: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = LocalContext.current.activeLocale()
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
@@ -622,8 +687,8 @@ private fun AppWhitelistItemCard(
     val activeOrCustomized = entry.isEnabled || entry.hasCustomRule
     val subtitle = when {
         showPackageName -> entry.packageName
-        activeOrCustomized -> summarizeRuleInline(entry.rule, entry.otpOnly)
-        entry.capabilityTags.isNotEmpty() -> entry.capabilityTags.first()
+        activeOrCustomized -> summarizeRuleInline(entry.rule, entry.otpOnly, locale)
+        entry.capabilityTagResIds.isNotEmpty() -> stringResource(entry.capabilityTagResIds.first())
         else -> ""
     }
     val subtitleColor = if (!showPackageName && entry.hasCustomRule) {
@@ -727,7 +792,7 @@ private fun AppWhitelistItemCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Tune,
-                                contentDescription = "配置 ${entry.label} 规则",
+                                contentDescription = stringResource(R.string.apps_edit_rule_desc, entry.label),
                                 tint = if (entry.hasCustomRule) scheme.primary else scheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -741,11 +806,18 @@ private fun AppWhitelistItemCard(
                     }
                 }
 
+                val switchDesc = stringResource(
+                    if (entry.isEnabled) {
+                        R.string.apps_whitelist_remove_desc
+                    } else {
+                        R.string.apps_whitelist_add_desc
+                    },
+                )
                 Switch(
                     checked = entry.isEnabled,
                     onCheckedChange = toggleWithHaptic,
                     modifier = Modifier.semantics {
-                        contentDescription = if (entry.isEnabled) "移出白名单" else "加入白名单"
+                        contentDescription = switchDesc
                     },
                 )
             }
@@ -790,11 +862,11 @@ fun RuleSubscriptionSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "识别词库与规则订阅",
+                text = stringResource(R.string.rules_sheet_title),
                 style = MaterialTheme.typography.titleLarge,
             )
             Text(
-                text = "只从官方 GitHub 获取已签名的验证码及链接识别词条。",
+                text = stringResource(R.string.rules_sheet_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -804,11 +876,11 @@ fun RuleSubscriptionSheet(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 SettingSwitchRow(
-                    title = "订阅规则更新",
-                    summary = "默认开启；进入流体胶囊时检查，有新版本时在应用内提示",
+                    title = stringResource(R.string.rules_sheet_sub_title),
+                    summary = stringResource(R.string.rules_sheet_sub_summary),
                     checked = ruleState.subscriptionEnabled,
                     onCheckedChange = onToggleSubscription,
-                    switchContentDescription = "订阅规则更新",
+                    switchContentDescription = stringResource(R.string.rules_sheet_sub_title),
                 )
             }
 
@@ -816,12 +888,35 @@ fun RuleSubscriptionSheet(
                 containerColor = scheme.surfaceContainer,
                 contentPadding = PaddingValues(14.dp),
             ) {
-                Text(
-                    text = "已安装规则：${ruleState.installedVersion} · ${if (ruleState.isBuiltInSource) "内置规则" else "官方 GitHub"}",
-                    style = MaterialTheme.typography.titleSmall,
+                val sourceLabel = stringResource(
+                    if (ruleState.isBuiltInSource) R.string.rules_source_builtin else R.string.rules_source_github,
                 )
                 Text(
-                    text = ruleState.statusText,
+                    text = stringResource(R.string.rules_sheet_installed, ruleState.installedVersion, sourceLabel),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                val statusMessage = when (val st = ruleState.statusState) {
+                    RuleStatusState.NeverChecked -> stringResource(R.string.rules_status_never_checked)
+                    RuleStatusState.SubscriptionEnabled -> stringResource(R.string.rules_status_sub_enabled)
+                    RuleStatusState.SubscriptionDisabled -> stringResource(R.string.rules_status_sub_disabled)
+                    RuleStatusState.Checking -> stringResource(R.string.rules_status_checking)
+                    is RuleStatusState.Available -> stringResource(R.string.rules_status_found, st.version)
+                    RuleStatusState.UpToDate -> stringResource(R.string.rules_status_up_to_date)
+                    is RuleStatusState.IncompatibleCheck ->
+                        stringResource(R.string.rules_status_incompatible, st.version)
+                    RuleStatusState.Offline -> stringResource(R.string.rules_status_offline)
+                    RuleStatusState.CheckFailed -> stringResource(R.string.rules_status_check_failed)
+                    RuleStatusState.Disabled -> stringResource(R.string.rules_status_disabled)
+                    RuleStatusState.Installing -> stringResource(R.string.rules_status_installing)
+                    RuleStatusState.Installed -> stringResource(R.string.rules_status_installed)
+                    RuleStatusState.InstallIncompatible -> stringResource(R.string.rules_status_install_incompatible)
+                    RuleStatusState.InstallFailed -> stringResource(R.string.rules_status_install_failed)
+                    RuleStatusState.Restoring -> stringResource(R.string.rules_status_restoring)
+                    RuleStatusState.Restored -> stringResource(R.string.rules_status_restored)
+                    RuleStatusState.RestoreFailed -> stringResource(R.string.rules_status_restore_failed)
+                }
+                Text(
+                    text = statusMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -836,7 +931,7 @@ fun RuleSubscriptionSheet(
                 if (available != null && available.manifest.notes.isNotBlank()) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                     Text(
-                        text = "版本 v${available.manifest.version} 更新说明",
+                        text = stringResource(R.string.rules_sheet_notes_title, available.manifest.version),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.primary,
                     )
@@ -861,7 +956,7 @@ fun RuleSubscriptionSheet(
                     .fillMaxWidth()
                     .pressScale(checkInteraction, enabled = !ruleState.isBusy),
             ) {
-                Text("检查规则更新")
+                Text(stringResource(R.string.rules_sheet_check_btn))
             }
             FilledTonalButton(
                 onClick = onInstallAvailable,
@@ -873,9 +968,9 @@ fun RuleSubscriptionSheet(
             ) {
                 Text(
                     text = if (available != null) {
-                        "更新到规则 ${available.manifest.version}"
+                        stringResource(R.string.rules_sheet_update_to_btn, available.manifest.version)
                     } else {
-                        "更新规则"
+                        stringResource(R.string.rules_sheet_update_btn)
                     },
                 )
             }
@@ -887,7 +982,7 @@ fun RuleSubscriptionSheet(
                     .fillMaxWidth()
                     .pressScale(restoreInteraction, enabled = !ruleState.isBusy),
             ) {
-                Text("恢复内置规则")
+                Text(stringResource(R.string.rules_sheet_restore_btn))
             }
         }
     }

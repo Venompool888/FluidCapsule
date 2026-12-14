@@ -10,6 +10,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
+import java.util.Locale
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
@@ -37,7 +38,17 @@ class SyncCryptoTest {
         val error = assertThrows(SecurityException::class.java) {
             SyncEnvelope.decrypt(receiver.private, context.copy(registeredSourceKey = impostorKey), encrypt())
         }
-        assertEquals("发送设备公钥与服务器记录不一致", error.message)
+        assertEquals("Sender public key does not match server record", error.message)
+
+        val zhError = assertThrows(SecurityException::class.java) {
+            SyncEnvelope.decrypt(receiver.private, context.copy(registeredSourceKey = impostorKey), encrypt(), Locale.SIMPLIFIED_CHINESE)
+        }
+        assertEquals("发送设备公钥与服务器记录不一致", zhError.message)
+
+        val ruError = assertThrows(SecurityException::class.java) {
+            SyncEnvelope.decrypt(receiver.private, context.copy(registeredSourceKey = impostorKey), encrypt(), Locale.forLanguageTag("ru"))
+        }
+        assertEquals("Открытый ключ отправителя не совпадает с записью сервера", ruError.message)
     }
 
     @Test fun rejectsChangedEventIdAndWrongRecipientPrivateKey() {

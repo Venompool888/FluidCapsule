@@ -340,4 +340,31 @@ class OtpParserTest {
         val withDuration = OtpParser.parse("Your OTP expires in 10mins: 482913")
         assertEquals("482913", (withDuration as OtpParseResult.Success).code)
     }
+
+    @Test
+    fun parsesRussianOtpAndDuration() {
+        val mixedCase = OtpParser.parse("Код подтверждения: 482913. Действует 5 минут.")
+        assertTrue(mixedCase is OtpParseResult.Success)
+        mixedCase as OtpParseResult.Success
+        assertEquals("482913", mixedCase.code)
+        assertEquals(5, mixedCase.validForMinutes)
+
+        val upperCase = OtpParser.parse("КОД ПОДТВЕРЖДЕНИЯ 739201, НЕ СООБЩАЙТЕ НИКОМУ")
+        assertEquals("739201", (upperCase as OtpParseResult.Success).code)
+
+        val oneTime = OtpParser.parse("Одноразовый пароль для входа 123456 действует 3 мин.")
+        assertTrue(oneTime is OtpParseResult.Success)
+        oneTime as OtpParseResult.Success
+        assertEquals("123456", oneTime.code)
+        assertEquals(3, oneTime.validForMinutes)
+    }
+
+    @Test
+    fun rejectsRussianPromoOrdersAndMoney() {
+        listOf(
+            "Промокод 482913 на скидку 20% при заказе от 1000 руб.",
+            "Заказ № 482913 передан курьеру, сумма 1500 ₽.",
+            "Никому не сообщайте код подтверждения из СМС.",
+        ).forEach { assertEquals(it, OtpParseResult.None, OtpParser.parse(it)) }
+    }
 }

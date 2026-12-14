@@ -46,6 +46,8 @@ Usage:
   fluid-capsule-cli.sh [--serial SERIAL] whitelist otp-only PACKAGE true|false
   fluid-capsule-cli.sh [--serial SERIAL] set show-otp true|false
   fluid-capsule-cli.sh [--serial SERIAL] set otp-overlay true|false
+  fluid-capsule-cli.sh [--serial SERIAL] set download-capsule true|false
+  fluid-capsule-cli.sh [--serial SERIAL] set download-ring-mode percent|size
   fluid-capsule-cli.sh [--serial SERIAL] set mask-clipboard true|false
   fluid-capsule-cli.sh [--serial SERIAL] set show-whitelist-content true|false
   fluid-capsule-cli.sh [--serial SERIAL] set keep-alive true|false
@@ -126,6 +128,8 @@ case "${1:-}" in
     case "$setting" in
       show-otp) command="set-show-otp-directly" ;;
       otp-overlay) command="set-otp-overlay" ;;
+      download-capsule) command="set-download-capsule" ;;
+      download-ring-mode) command="set-download-ring-mode" ;;
       mask-clipboard) command="set-mask-clipboard" ;;
       show-whitelist-content) command="set-show-whitelist-content" ;;
       keep-alive) command="set-keep-alive" ;;

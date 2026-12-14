@@ -12,6 +12,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class OtpOverlayPolicyTest {
     @Test
@@ -35,7 +36,9 @@ class OtpOverlayPolicyTest {
         assertEquals(0xFF1A73E8.toInt(), presentation.accentColor)
         assertTrue(presentation.showCodeDirectly)
         assertEquals(OtpOverlayPolicy.DEFAULT_DISPLAY_DURATION_MS, presentation.displayDurationMs)
-        assertEquals("已复制 482913", presentation.copiedLabel())
+        assertEquals("Copied 482913", presentation.copiedLabel())
+        assertEquals("已复制 482913", presentation.copiedLabel(Locale.SIMPLIFIED_CHINESE))
+        assertEquals("Скопировано: 482913", presentation.copiedLabel(Locale.forLanguageTag("ru")))
     }
 
     @Test
@@ -166,7 +169,9 @@ class OtpOverlayPolicyTest {
         )
         requireNotNull(hidden)
         assertFalse(hidden.showCodeDirectly)
-        assertEquals("验证码已复制", hidden.copiedLabel())
+        assertEquals("Code copied", hidden.copiedLabel())
+        assertEquals("验证码已复制", hidden.copiedLabel(Locale.SIMPLIFIED_CHINESE))
+        assertEquals("Код скопирован", hidden.copiedLabel(Locale.forLanguageTag("ru")))
         assertEquals(NotificationFactory.DEFAULT_ACCENT_COLOR, hidden.accentColor)
         assertEquals(OtpOverlayPolicy.MIN_DISPLAY_DURATION_MS, hidden.displayDurationMs)
         assertNull(hidden.sourceLabel)
@@ -186,7 +191,7 @@ class OtpOverlayPolicyTest {
         )
         requireNotNull(maskedClipboard)
         assertTrue(maskedClipboard.showCodeDirectly)
-        assertEquals("验证码已复制", maskedClipboard.copiedLabel())
+        assertEquals("Code copied", maskedClipboard.copiedLabel())
         assertEquals(8_000L, maskedClipboard.displayDurationMs)
     }
 

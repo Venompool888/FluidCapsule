@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsStore
+import io.github.venompool888.fluidcapsule.overlay.DownloadCapsuleOverlayController
 import io.github.venompool888.fluidcapsule.overlay.OtpCapsuleOverlayController
 import java.lang.ref.WeakReference
 
@@ -16,6 +17,7 @@ class KeepAliveAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         OtpCapsuleOverlayController.dismiss(null)
+        DownloadCapsuleOverlayController.dismiss(null)
         if (activeInstanceRef?.get() === this) {
             activeInstanceRef = null
         }
@@ -25,6 +27,7 @@ class KeepAliveAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         OtpCapsuleOverlayController.dismiss(null)
+        DownloadCapsuleOverlayController.dismiss(null)
         if (activeInstanceRef?.get() === this) {
             activeInstanceRef = null
         }

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.ui.screens.AppsAndRulesContent
 import io.github.venompool888.fluidcapsule.ui.state.AppsCatalogController
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
@@ -31,7 +32,8 @@ class WhitelistActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "通知来源白名单"
+        val screenTitle = getString(R.string.activity_whitelist_label)
+        title = screenTitle
         configureEdgeToEdgeForTheme(this, isDarkThemeForContext(this))
 
         setContent {
@@ -47,7 +49,7 @@ class WhitelistActivity : ComponentActivity() {
                     ),
                 ) { innerPadding ->
                     AppsAndRulesContent(
-                        title = "通知来源白名单",
+                        title = screenTitle,
                         appsState = appsState,
                         ruleState = null,
                         bottomContentPadding = innerPadding.calculateBottomPadding(),

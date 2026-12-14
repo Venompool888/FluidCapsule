@@ -7,9 +7,9 @@ object SpeedtestTextParser {
         val texts = rawTexts.map(String::trim).filter(String::isNotEmpty).distinct()
         if (texts.isEmpty()) return null
         val joined = texts.joinToString(" | ")
-        val ping = findMetric(texts, joined, listOf("ping", "延迟", "idle ping"))
-        val download = findMetric(texts, joined, listOf("download", "下载"))
-        val upload = findMetric(texts, joined, listOf("upload", "上传"))
+        val ping = findMetric(texts, joined, listOf("ping", "延迟", "пинг", "idle ping"))
+        val download = findMetric(texts, joined, listOf("download", "下载", "скачивание", "загрузка"))
+        val upload = findMetric(texts, joined, listOf("upload", "上传", "отдача", "выгрузка"))
         if (ping == null && download == null && upload == null) return null
         return SpeedtestSnapshot(ping, download, upload)
     }
@@ -50,17 +50,37 @@ data class SpeedtestSnapshot(
         }
 
     val shortText: String
-        get() = when {
-            uploadMbps != null -> "↑ ${format(uploadMbps)}"
-            downloadMbps != null -> "↓ ${format(downloadMbps)}"
-            pingMs != null -> "${format(pingMs)} ms"
-            else -> "测速中"
-        }
+        get() = shortText(java.util.Locale.ENGLISH)
 
-    fun body(): String = buildList {
-        pingMs?.let { add("Ping ${format(it)} ms") }
-        downloadMbps?.let { add("下载 ${format(it)} Mbps") }
-        uploadMbps?.let { add("上传 ${format(it)} Mbps") }
+    fun shortText(locale: java.util.Locale): String = when {
+        uploadMbps != null -> "↑ ${format(uploadMbps)}"
+        downloadMbps != null -> "↓ ${format(downloadMbps)}"
+        pingMs != null -> "${format(pingMs)} ms"
+        else -> when (locale.language) {
+            "zh" -> "测速中"
+            "ru" -> "Тест"
+            else -> "Testing"
+        }
+    }
+
+    fun body(locale: java.util.Locale = java.util.Locale.ENGLISH): String = buildList {
+        when (locale.language) {
+            "zh" -> {
+                pingMs?.let { add("Ping ${format(it)} ms") }
+                downloadMbps?.let { add("下载 ${format(it)} Mbps") }
+                uploadMbps?.let { add("上传 ${format(it)} Mbps") }
+            }
+            "ru" -> {
+                pingMs?.let { add("Пинг ${format(it)} мс") }
+                downloadMbps?.let { add("Скачивание ${format(it)} Мбит/с") }
+                uploadMbps?.let { add("Отдача ${format(it)} Мбит/с") }
+            }
+            else -> {
+                pingMs?.let { add("Ping ${format(it)} ms") }
+                downloadMbps?.let { add("Download ${format(it)} Mbps") }
+                uploadMbps?.let { add("Upload ${format(it)} Mbps") }
+            }
+        }
     }.joinToString(" · ")
 
     fun completedNotificationBody(): String = buildList {
@@ -69,10 +89,16 @@ data class SpeedtestSnapshot(
         pingMs?.let { add("Ping ${format(it)} ms") }
     }.joinToString(" · ")
 
-    fun completedNotificationShortText(): String = buildList {
+    fun completedNotificationShortText(locale: java.util.Locale = java.util.Locale.ENGLISH): String = buildList {
         downloadMbps?.let { add("↓${format(it)}") }
         uploadMbps?.let { add("↑${format(it)}") }
-    }.joinToString(" ").ifEmpty { "完成" }
+    }.joinToString(" ").ifEmpty {
+        when (locale.language) {
+            "zh" -> "完成"
+            "ru" -> "Готово"
+            else -> "Done"
+        }
+    }
 
     private fun format(value: Double): String = if (value % 1.0 == 0.0) {
         value.toInt().toString()

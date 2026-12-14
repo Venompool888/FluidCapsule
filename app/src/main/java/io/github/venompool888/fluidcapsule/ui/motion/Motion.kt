@@ -638,6 +638,7 @@ private class ViewSpringController(private val view: View) :
         if (running) return
         running = true
         lastFrameNanos = 0L
+        view.setNativeAnimationFrameRate(true)
         Choreographer.getInstance().postFrameCallback(this)
     }
 
@@ -645,6 +646,7 @@ private class ViewSpringController(private val view: View) :
         if (!running) return
         running = false
         lastFrameNanos = 0L
+        view.setNativeAnimationFrameRate(false)
         Choreographer.getInstance().removeFrameCallback(this)
     }
 

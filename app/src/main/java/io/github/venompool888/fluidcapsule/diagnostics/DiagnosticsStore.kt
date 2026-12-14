@@ -1,6 +1,7 @@
 package io.github.venompool888.fluidcapsule.diagnostics
 
 import android.content.Context
+import io.github.venompool888.fluidcapsule.R
 
 data class DiagnosticsSnapshot(
     val listenerConnected: Boolean,
@@ -64,12 +65,13 @@ object DiagnosticsStore {
 
     fun snapshot(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val none = context.getString(R.string.common_none)
         return buildString {
-            appendLine("通知监听连接：${prefs.getBoolean("listener_connected", false)}")
-            appendLine("最近通知来源：${prefs.getString("last_notification_package", "尚无")}")
-            appendLine("最近解析结果：${prefs.getString("last_parse_outcome", "尚无")}")
-            appendLine("最近发布器：${prefs.getString("last_publisher", "尚无")}")
-            append("发布详情：${prefs.getString("last_publish_detail", "尚无")}")
+            appendLine(context.getString(R.string.diag_listener_fmt, prefs.getBoolean("listener_connected", false).toString()))
+            appendLine(context.getString(R.string.diag_last_pkg_fmt, prefs.getString("last_notification_package", none) ?: none))
+            appendLine(context.getString(R.string.diag_last_parse_fmt, prefs.getString("last_parse_outcome", none) ?: none))
+            appendLine(context.getString(R.string.diag_last_pub_fmt, prefs.getString("last_publisher", none) ?: none))
+            append(context.getString(R.string.diag_pub_detail_fmt, prefs.getString("last_publish_detail", none) ?: none))
         }
     }
 

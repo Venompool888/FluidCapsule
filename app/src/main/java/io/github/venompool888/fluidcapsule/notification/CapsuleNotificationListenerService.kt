@@ -6,12 +6,14 @@ import android.os.Build
 import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.core.CapsuleAction
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsStore
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryStore
+import io.github.venompool888.fluidcapsule.integration.DownloadProgressTracker
 import io.github.venompool888.fluidcapsule.integration.KnownNotificationAdapter
 import io.github.venompool888.fluidcapsule.integration.KnownNotificationDecision
 import io.github.venompool888.fluidcapsule.parser.OtpParseResult
@@ -20,10 +22,12 @@ import io.github.venompool888.fluidcapsule.parser.OtpPresentationFormatter
 import io.github.venompool888.fluidcapsule.parser.VerificationLinkParser
 import io.github.venompool888.fluidcapsule.rules.RuleRuntime
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
+import io.github.venompool888.fluidcapsule.publisher.NotificationFactory
 import io.github.venompool888.fluidcapsule.publisher.PublisherRouter
 import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
 import io.github.venompool888.fluidcapsule.settings.AppRuleStore
 import io.github.venompool888.fluidcapsule.settings.UserSettings
+import io.github.venompool888.fluidcapsule.settings.activeLocale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -31,11 +35,13 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
     private var lastMirroredSourceKey: String? = null
     private var lastSmartReplies: List<String> = emptyList()
     private val tencentMessages = TencentMessageAccumulator()
+    private val downloadProgressTracker = DownloadProgressTracker()
     private val historyExecutor = Executors.newSingleThreadExecutor()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         connectedInstance = this
+        NotificationFactory.ensureChannels(this)
         DiagnosticsStore.markListenerConnected(this, true)
         val recentCutoff = System.currentTimeMillis() -
             UserSettings.capsuleDisplayDurationMillis(this)
@@ -50,7 +56,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
         }
         currentNotifications
             .asSequence()
-            .filter { it.packageName != packageName && it.postTime >= recentCutoff }
+            .filter { it.packageName != packageName && (it.isOngoing || it.postTime >= recentCutoff) }
             .sortedBy { it.postTime }
             .forEach { processNotification(it, currentRanking, recordHistory = true) }
     }
@@ -83,7 +89,12 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (sbn.packageName != packageName) {
             tencentMessages.remove(sbn.key)
-            CapsuleCoordinator.removeSourceEvent(this, sbn.key)
+            val removedDownload = downloadProgressTracker.onRemoved(sbn.key)
+            if (removedDownload?.lastFraction != null && removedDownload.lastFraction >= 0.90f) {
+                CapsuleCoordinator.finishDownloadSourceEvent(this, sbn.key)
+            } else {
+                CapsuleCoordinator.removeSourceEvent(this, sbn.key)
+            }
             historyExecutor.execute {
                 NotificationHistoryStore.markRemoved(applicationContext, sbn.key)
             }
@@ -118,31 +129,62 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 NotificationHistoryStore.purgeExpiredForCurrentPolicy(applicationContext)
             }
         }
-        val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(this)
-        val isDefaultSms = defaultSmsPackage != null && sbn.packageName == defaultSmsPackage
-        val isWhitelisted = NotificationWhitelist.contains(this, sbn.packageName)
-        if (!isDefaultSms && !isWhitelisted) {
-            DiagnosticsStore.markParse(this, "SKIPPED_NOT_WHITELISTED")
-            recordDecision(shouldRecordHistory, normalized.notificationKey, "SKIPPED", "未加入实时通知白名单")
-            return
-        }
-
-        if (normalized.isGroupSummary || normalized.combinedText.isBlank()) {
-            DiagnosticsStore.markParse(this, "SKIPPED_EMPTY_OR_GROUP_SUMMARY")
-            recordDecision(shouldRecordHistory, normalized.notificationKey, "SKIPPED", "群组摘要或通知正文为空")
-            return
-        }
-        val ruleMatch = appRule.matches(normalized.combinedText)
-        if (!ruleMatch.matches) {
-            DiagnosticsStore.markParse(this, "SKIPPED_APP_RULE")
-            recordDecision(shouldRecordHistory, normalized.notificationKey, "FILTERED", ruleMatch.detail)
-            return
-        }
         val appLabel = runCatching {
             packageManager.getApplicationLabel(
                 packageManager.getApplicationInfo(normalized.packageName, 0),
             ).toString()
         }.getOrDefault(normalized.packageName)
+
+        if (!normalized.isGroupSummary && UserSettings.downloadCapsuleEnabled(this)) {
+            val downloadEvent = downloadProgressTracker.process(
+                context = this,
+                notification = normalized,
+                appLabel = appLabel,
+            )
+            if (downloadEvent != null) {
+                DiagnosticsStore.markParse(this, "DOWNLOAD_PROGRESS_${normalized.packageName}")
+                PublisherRouter.publish(this, downloadEvent)
+                recordDecision(
+                    shouldRecordHistory,
+                    normalized.notificationKey,
+                    "PUBLISHED",
+                    getString(R.string.listener_detail_download),
+                )
+                return
+            }
+        }
+
+        val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(this)
+        val isDefaultSms = defaultSmsPackage != null && sbn.packageName == defaultSmsPackage
+        val isWhitelisted = NotificationWhitelist.contains(this, sbn.packageName)
+        if (!isDefaultSms && !isWhitelisted) {
+            DiagnosticsStore.markParse(this, "SKIPPED_NOT_WHITELISTED")
+            recordDecision(
+                shouldRecordHistory,
+                normalized.notificationKey,
+                "SKIPPED",
+                getString(R.string.listener_detail_not_whitelisted),
+            )
+            return
+        }
+
+        if (normalized.isGroupSummary || normalized.combinedText.isBlank()) {
+            DiagnosticsStore.markParse(this, "SKIPPED_EMPTY_OR_GROUP_SUMMARY")
+            recordDecision(
+                shouldRecordHistory,
+                normalized.notificationKey,
+                "SKIPPED",
+                getString(R.string.listener_detail_empty),
+            )
+            return
+        }
+        val locale = activeLocale()
+        val ruleMatch = appRule.matches(normalized.combinedText, locale)
+        if (!ruleMatch.matches) {
+            DiagnosticsStore.markParse(this, "SKIPPED_APP_RULE")
+            recordDecision(shouldRecordHistory, normalized.notificationKey, "FILTERED", ruleMatch.detail)
+            return
+        }
         // Parse only the currently displayed message. Aggregated text can contain the
         // conversation title and stale MessagingStyle messages, which must never become
         // OTP candidates for the latest notification.
@@ -157,7 +199,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                     ?: result.validForMinutes?.coerceIn(1, 30)
                     ?: 5
                 val showDirectly = UserSettings.showOtpDirectly(this)
-                val presentation = OtpPresentationFormatter.format(appLabel, normalized.title)
+                val presentation = OtpPresentationFormatter.format(appLabel, normalized.title, locale)
                 PublisherRouter.publish(
                     this,
                     CapsuleEvent(
@@ -170,9 +212,9 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                         title = presentation.title,
                         shortText = result.code,
                         body = if (result.validForMinutes != null) {
-                            "${result.validForMinutes} 分钟内有效 · 点击复制"
+                            getString(R.string.listener_otp_valid_fmt, result.validForMinutes)
                         } else {
-                            "点击复制"
+                            getString(R.string.listener_otp_tap_copy)
                         },
                         action = CapsuleAction.CopySensitiveText(result.code),
                         privacy = if (showDirectly) CapsulePrivacy.SHOW_FULL else CapsulePrivacy.HIDE_SENSITIVE,
@@ -189,7 +231,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                     shouldRecordHistory,
                     normalized.notificationKey,
                     "PUBLISHED",
-                    "验证码识别成功，已提交到实时通知队列",
+                    getString(R.string.listener_detail_otp_published),
                 )
                 return
             }
@@ -213,9 +255,15 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                         sourceLargeIcon = normalized.preferredLargeIcon,
                         eventId = normalized.notificationKey,
                         kind = CapsuleKind.VERIFICATION,
-                        title = "验证请求 · $appLabel",
-                        shortText = "待验证",
-                        body = if (verificationRequest.url != null) "点击打开验证链接" else "点击查看验证消息",
+                        title = getString(R.string.listener_verify_title_fmt, appLabel),
+                        shortText = getString(R.string.listener_verify_short),
+                        body = getString(
+                            if (verificationRequest.url != null) {
+                                R.string.listener_verify_body_link
+                            } else {
+                                R.string.listener_verify_body_msg
+                            },
+                        ),
                         action = action,
                         privacy = CapsulePrivacy.HIDE_SENSITIVE,
                         createdAtMillis = now,
@@ -230,11 +278,13 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                     shouldRecordHistory,
                     normalized.notificationKey,
                     "PUBLISHED",
-                    if (verificationRequest.url != null) {
-                        "验证链接已提交到实时通知队列"
-                    } else {
-                        "验证操作已提交到实时通知队列，通知正文未包含可直接打开的网址"
-                    },
+                    getString(
+                        if (verificationRequest.url != null) {
+                            R.string.listener_detail_link_published
+                        } else {
+                            R.string.listener_detail_verify_published
+                        },
+                    ),
                 )
                 return
             }
@@ -245,11 +295,13 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 shouldRecordHistory,
                 normalized.notificationKey,
                 "SKIPPED",
-                if (otpResult is OtpParseResult.Ambiguous) {
-                    "默认短信包含多个候选验证码，无法可靠选择；普通短信未开启通知转换"
-                } else {
-                    "默认短信未识别出可靠验证码；普通短信未开启通知转换"
-                },
+                getString(
+                    if (otpResult is OtpParseResult.Ambiguous) {
+                        R.string.listener_detail_sms_ambiguous
+                    } else {
+                        R.string.listener_detail_sms_no_otp
+                    },
+                ),
             )
             return
         }
@@ -259,7 +311,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 shouldRecordHistory,
                 normalized.notificationKey,
                 "FILTERED",
-                "已开启仅验证码上云，但本条未识别出可靠验证码",
+                getString(R.string.listener_detail_otp_only_filtered),
             )
             return
         }
@@ -278,12 +330,22 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                         priorityAdjustment = appRule.priority,
                     ),
                 )
-                recordDecision(shouldRecordHistory, normalized.notificationKey, "PUBLISHED", "专属适配器已提交到实时通知队列")
+                recordDecision(
+                    shouldRecordHistory,
+                    normalized.notificationKey,
+                    "PUBLISHED",
+                    getString(R.string.listener_detail_known_published),
+                )
                 return
             }
             KnownNotificationDecision.Suppress -> {
                 DiagnosticsStore.markParse(this, "KNOWN_APP_SUPPRESSED_${normalized.packageName}")
-                recordDecision(shouldRecordHistory, normalized.notificationKey, "FILTERED", "专属适配器判断无需显示")
+                recordDecision(
+                    shouldRecordHistory,
+                    normalized.notificationKey,
+                    "FILTERED",
+                    getString(R.string.listener_detail_known_suppressed),
+                )
                 return
             }
             null -> Unit
@@ -306,6 +368,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
             appLabel = appLabel,
             displayTitle = displayTitle,
             maxChars = appRule.maxBodyChars,
+            locale = locale,
         )
         val rankingFeatures = rankingFeatures(rankingMap, normalized.notificationKey)
         val sourceActions = (normalized.actions + rankingFeatures.smartActions)
@@ -340,7 +403,12 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 sourcePostedAtMillis = normalized.postedAtMillis,
             ),
         )
-        recordDecision(shouldRecordHistory, normalized.notificationKey, "PUBLISHED", "白名单规则通过，已提交到实时通知队列")
+        recordDecision(
+            shouldRecordHistory,
+            normalized.notificationKey,
+            "PUBLISHED",
+            getString(R.string.listener_detail_whitelist_published),
+        )
     }
 
     private fun dismissIfPending(sbn: StatusBarNotification): Boolean {

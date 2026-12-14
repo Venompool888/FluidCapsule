@@ -8,6 +8,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.IOException
+import java.util.Locale
 
 class SyncAttemptTest {
     @Test fun emptySuccessfulPullClearsPreviousError() {
@@ -87,7 +88,9 @@ class SyncAttemptTest {
         assertTrue(isTransientDecryptFailure(java.security.KeyStoreException("locked")))
         assertFalse(isTransientDecryptFailure(javax.crypto.AEADBadTagException("tag mismatch")))
         assertFalse(isTransientDecryptFailure(SecurityException("sender key mismatch")))
-        assertEquals("内容格式无效", decryptFailureReason(org.json.JSONException("Value secret text of type java.lang.String")))
+        assertEquals("Invalid content format", decryptFailureReason(org.json.JSONException("Value secret text of type java.lang.String")))
+        assertEquals("内容格式无效", decryptFailureReason(org.json.JSONException("Value secret text"), Locale.SIMPLIFIED_CHINESE))
+        assertEquals("Неверный формат содержимого", decryptFailureReason(org.json.JSONException("Value secret text"), Locale.forLanguageTag("ru")))
         assertEquals("tag mismatch", decryptFailureReason(javax.crypto.AEADBadTagException("tag mismatch")))
     }
 

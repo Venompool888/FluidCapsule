@@ -1,5 +1,6 @@
 package io.github.venompool888.fluidcapsule.ui.state
 
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsSnapshot
 import io.github.venompool888.fluidcapsule.settings.AppRule
 import org.junit.Assert.assertEquals
@@ -57,7 +58,7 @@ class UiStateModelsTest {
             isEnabled = true,
             otpOnly = false,
             rule = AppRule(),
-            capabilityTags = listOf("多条消息重建与快捷回复"),
+            capabilityTagResIds = listOf(R.string.apps_cap_tencent),
             supportsProgressOrReply = true,
         )
         val gmail = AppEntryUi(
@@ -68,7 +69,7 @@ class UiStateModelsTest {
             isEnabled = false,
             otpOnly = true,
             rule = AppRule(),
-            capabilityTags = listOf("邮箱"),
+            capabilityTagResIds = listOf(R.string.apps_cap_email),
             supportsProgressOrReply = false,
         )
         val bank = AppEntryUi(
@@ -79,7 +80,7 @@ class UiStateModelsTest {
             isEnabled = true,
             otpOnly = false,
             rule = AppRule(ttlMinutes = 10),
-            capabilityTags = emptyList(),
+            capabilityTagResIds = emptyList(),
             supportsProgressOrReply = false,
         )
         val state = AppsUiState(entries = listOf(wechat, gmail, bank))

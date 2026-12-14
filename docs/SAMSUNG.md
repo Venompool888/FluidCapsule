@@ -35,3 +35,14 @@ FluidCapsule 在三星设备上完全基于公开的 AOSP Notification API 与 A
 2. 如需让流体胶囊在状态栏左上角实时胶囊（Live Notification / Now Bar）中稳定显示，可在系统 **设置 → 开发者选项** 中开启 **“为所有应用启用实时通知”（Live notifications for all apps）**，或通过 ADB 执行 `settings put secure enable_notification_nowbar_test 1`。
 3. 实测 `SystemUI.apk`（`OngoingActivityDataHelper.shouldHide`）：当通知来源应用自身正在前台时，系统会自动隐藏其状态栏左上角胶囊；切回桌面或其他应用时即正常显示。且 `quickstar_indicator_hide_ongoing_chip = 1` 在 One UI 9.0 中表示允许显示（`isOnToHideOngoingChipByQuickStar = !isQuickStarIndicatorShowOngoingChip`），无需更改。
 4. 若需要针对验证码“点一下直接复制”而不必二次展开状态栏胶囊卡片，可在应用 **设置 → 全局胶囊时长与隐私** 中开启 **「验证码一键复制胶囊弹窗」**。
+
+## 受限敏感通知权限（Android 15+ / One UI）
+
+- **为什么系统设置里没有开关**：Android 15 起系统引入了 `RECEIVE_SENSITIVE_NOTIFICATIONS`（AppOp 148，`signature|preinstalled|role|knownSigner`）保护机制；当应用监听到的通知被系统识别为包含敏感验证码时，未获信任的通知监听者会收到脱敏后的占位内容。核实 One UI `SecSettings.apk` 与原生 `SettingsGoogle.apk` 均**未向第三方应用提供该项的开关**。
+- **应用详情「允许受限设置」为何无效**：应用信息右上角菜单的「允许受限设置」对应的是 `ACCESS_RESTRICTED_SETTINGS`（AppOp 119，`EnhancedConfirmationManager.clearRestriction()`），仅用于解锁侧载 APK 开启无障碍与通知读取，**不会**放行 `RECEIVE_SENSITIVE_NOTIFICATIONS`。
+- **双路径授权（设置一次，重启与覆盖升级均保留，仅卸载重装重置）**：在流体胶囊 **设置 → 权限与后台保活 → 受限敏感通知权限** 中已内置两条路径：
+  1. **无电脑 · Shizuku 本机一键授权**：通过 Shizuku 启动一次性的 `SensitiveNotificationGrantUserService`，自动授予 `RECEIVE_SENSITIVE_NOTIFICATIONS allow` 并重绑 `CapsuleNotificationListenerService`，刷新系统 `mTrustedListenerUids` 缓存。
+  2. **有电脑 · 一次性 ADB 命令**：弹窗内支持一键复制 3 行 ADB 命令，或直接执行项目脚本：
+     ```bash
+     ./scripts/fluid-capsule-cli.sh system sensitive-notifications true
+     ```

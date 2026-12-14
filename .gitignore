@@ -14,6 +14,7 @@ app/build/
 
 # Local mobile UI grounding traces and screenshots
 runs/
+.stitch/
 
 # Signing material and packaged binaries must never enter source control
 *.apk

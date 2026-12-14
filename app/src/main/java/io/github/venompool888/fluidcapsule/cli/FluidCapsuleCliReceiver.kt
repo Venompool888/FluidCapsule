@@ -17,6 +17,7 @@ import io.github.venompool888.fluidcapsule.notification.CapsuleNotificationListe
 import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
 import io.github.venompool888.fluidcapsule.settings.AppRule
 import io.github.venompool888.fluidcapsule.settings.AppRuleStore
+import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit
 import io.github.venompool888.fluidcapsule.settings.UserSettings
@@ -103,6 +104,19 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
         }
         "set-otp-overlay" -> setBoolean(context, command, intent) {
             UserSettings.setOtpOverlayEnabled(context, it)
+        }
+        "set-download-capsule" -> setBoolean(context, command, intent) {
+            UserSettings.setDownloadCapsuleEnabled(context, it)
+        }
+        "set-download-ring-mode" -> {
+            val raw = requiredValue(intent).trim().lowercase()
+            val mode = when (raw) {
+                "percent" -> DownloadRingMode.PERCENT
+                "size" -> DownloadRingMode.SIZE
+                else -> throw IllegalArgumentException("value must be percent|size")
+            }
+            UserSettings.setDownloadRingMode(context, mode)
+            result(command).put("value", mode.storageValue)
         }
         "set-mask-clipboard" -> setBoolean(context, command, intent) {
             UserSettings.setMaskOtpClipboardPreview(context, it)
@@ -202,6 +216,8 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
             .put("keepAliveRequested", UserSettings.keepAliveEnabled(context))
             .put("showOtpDirectly", UserSettings.showOtpDirectly(context))
             .put("otpOverlayEnabled", UserSettings.otpOverlayEnabled(context))
+            .put("downloadCapsuleEnabled", UserSettings.downloadCapsuleEnabled(context))
+            .put("downloadRingMode", UserSettings.downloadRingMode(context).storageValue)
             .put("maskClipboardPreview", UserSettings.maskOtpClipboardPreview(context))
             .put("showWhitelistContent", UserSettings.showWhitelistContent(context))
             .put("displayDurationMinutes", UserSettings.capsuleDisplayDurationMinutes(context))

@@ -6,6 +6,9 @@ import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
 import io.github.venompool888.fluidcapsule.publisher.NotificationFactory
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
+import java.util.Locale
 
 internal enum class OtpOverlaySurfaceMode {
     ACCESSIBILITY_ISLAND,
@@ -22,8 +25,11 @@ internal data class OtpOverlayPresentation(
     val displayDurationMs: Long,
     val surfaceMode: OtpOverlaySurfaceMode = OtpOverlaySurfaceMode.APP_OVERLAY_FALLBACK,
 ) {
-    fun copiedLabel(): String =
-        if (showCodeDirectly && !maskClipboardPreview) "已复制 $otp" else "验证码已复制"
+    fun copiedLabel(locale: Locale = Locale.ENGLISH): String = when (locale.appLocaleBucket()) {
+        AppLocaleBucket.ZH -> if (showCodeDirectly && !maskClipboardPreview) "已复制 $otp" else "验证码已复制"
+        AppLocaleBucket.RU -> if (showCodeDirectly && !maskClipboardPreview) "Скопировано: $otp" else "Код скопирован"
+        AppLocaleBucket.EN -> if (showCodeDirectly && !maskClipboardPreview) "Copied $otp" else "Code copied"
+    }
 }
 
 internal object OtpOverlayPolicy {

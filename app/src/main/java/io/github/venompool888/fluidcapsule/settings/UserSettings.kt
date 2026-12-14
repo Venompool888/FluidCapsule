@@ -17,6 +17,8 @@ object UserSettings {
     private const val KEY_NOTIFICATION_HISTORY_RETENTION_UNIT = "notification_history_retention_unit"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_DYNAMIC_COLOR_ENABLED = "dynamic_color_enabled_v2"
+    private const val KEY_DOWNLOAD_CAPSULE_ENABLED = "download_capsule_enabled"
+    private const val KEY_DOWNLOAD_RING_MODE = "download_ring_mode"
 
     fun dynamicColorEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -173,4 +175,27 @@ object UserSettings {
             .putInt(KEY_NOTIFICATION_HISTORY_RETENTION_VALUE, policy.value)
             .putString(KEY_NOTIFICATION_HISTORY_RETENTION_UNIT, policy.unit.storageValue)
             .commit()
+
+    fun downloadCapsuleEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DOWNLOAD_CAPSULE_ENABLED, true)
+
+    fun setDownloadCapsuleEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DOWNLOAD_CAPSULE_ENABLED, enabled)
+            .apply()
+    }
+
+    fun downloadRingMode(context: Context): DownloadRingMode = DownloadRingMode.fromStorageValue(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_DOWNLOAD_RING_MODE, DownloadRingMode.PERCENT.storageValue),
+    )
+
+    fun setDownloadRingMode(context: Context, mode: DownloadRingMode) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_DOWNLOAD_RING_MODE, mode.storageValue)
+            .apply()
+    }
 }

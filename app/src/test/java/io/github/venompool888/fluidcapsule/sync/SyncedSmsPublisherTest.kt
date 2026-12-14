@@ -8,6 +8,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Locale
 
 class SyncedSmsPublisherTest {
     private val display = SyncedSmsDisplay("our.package", "Pixel", 1_000L, false)
@@ -18,20 +19,41 @@ class SyncedSmsPublisherTest {
         assertEquals(CapsuleKind.OTP, event.kind)
         assertEquals("sync:source:123", event.eventId)
         assertEquals("our.package", event.sourcePackage)
-        assertEquals("短信 · Pixel", event.sourceLabel)
-        assertEquals("验证码 · +614123", event.title)
+        assertEquals("SMS · Pixel", event.sourceLabel)
+        assertEquals("Code · +614123", event.title)
         assertEquals("482913", event.shortText)
-        assertEquals("3 分钟内有效 · 点击复制", event.body)
+        assertEquals("Valid 3 min · Tap to copy", event.body)
         assertEquals(CapsuleAction.CopySensitiveText("482913"), event.action)
         assertEquals(CapsulePrivacy.HIDE_SENSITIVE, event.privacy)
         assertEquals(181_000L, event.expiresAtMillis)
         assertEquals("sms-otp:482913", event.dedupeKey)
+
+        val zhEvent = SyncedSmsPublisher.capsule(
+            "source:123-zh",
+            sms("您的验证码为 482913，3 分钟内有效"),
+            RulePack.EMPTY,
+            display.copy(locale = Locale.SIMPLIFIED_CHINESE),
+        )!!
+        assertEquals("短信 · Pixel", zhEvent.sourceLabel)
+        assertEquals("验证码 · +614123", zhEvent.title)
+        assertEquals("3 分钟内有效 · 点击复制", zhEvent.body)
+
+        val ruEvent = SyncedSmsPublisher.capsule(
+            "source:123-ru",
+            sms("Код подтверждения: 482913. Действует 5 минут."),
+            RulePack.EMPTY,
+            display.copy(locale = Locale.forLanguageTag("ru")),
+        )!!
+        assertEquals("SMS · Pixel", ruEvent.sourceLabel)
+        assertEquals("Код · +614123", ruEvent.title)
+        assertEquals("482913", ruEvent.shortText)
+        assertEquals("Действует 5 мин · Нажмите", ruEvent.body)
     }
 
     @Test fun otpWithoutValidityUsesFiveMinutesAndCanShowDirectly() {
         val event = SyncedSmsPublisher.capsule("source:123", sms("Your verification code is 482913"), RulePack.EMPTY,
             display.copy(showOtpDirectly = true))!!
-        assertEquals("点击复制", event.body)
+        assertEquals("Tap to copy", event.body)
         assertEquals(301_000L, event.expiresAtMillis)
         assertEquals(CapsulePrivacy.SHOW_FULL, event.privacy)
         val overridden = SyncedSmsPublisher.capsule("source:124", sms("验证码 482913，3 分钟内有效"), RulePack.EMPTY,

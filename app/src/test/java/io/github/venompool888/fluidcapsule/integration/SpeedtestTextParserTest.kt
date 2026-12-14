@@ -3,6 +3,7 @@ package io.github.venompool888.fluidcapsule.integration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import java.util.Locale
 
 class SpeedtestTextParserTest {
     @Test fun parsesEnglishMetricsAcrossNodes() {
@@ -30,5 +31,27 @@ class SpeedtestTextParserTest {
         )!!
         assertEquals("↓ 406 Mbps · ↑ 32.2 Mbps", result.completedNotificationBody())
         assertEquals("↓406 ↑32.2", result.completedNotificationShortText())
+    }
+
+    @Test fun parsesRussianMetricsAndFormatsAllThreeLocales() {
+        val result = SpeedtestTextParser.parse(
+            listOf("Пинг", "9", "Скачивание Мбит/с", "210.5", "Отдача Мбит/с", "55.0"),
+        )!!
+        assertEquals(9.0, result.pingMs!!, 0.001)
+        assertEquals(210.5, result.downloadMbps!!, 0.001)
+        assertEquals(55.0, result.uploadMbps!!, 0.001)
+        assertEquals(
+            "Пинг 9 мс · Скачивание 210.5 Мбит/с · Отдача 55 Мбит/с",
+            result.body(Locale.forLanguageTag("ru")),
+        )
+        assertEquals(
+            "Ping 9 ms · 下载 210.5 Mbps · 上传 55 Mbps",
+            result.body(Locale.SIMPLIFIED_CHINESE),
+        )
+        assertEquals(
+            "Ping 9 ms · Download 210.5 Mbps · Upload 55 Mbps",
+            result.body(Locale.ENGLISH),
+        )
+        assertEquals("Готово", SpeedtestSnapshot(null, null, null).completedNotificationShortText(Locale.forLanguageTag("ru")))
     }
 }

@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.notification.NormalizedNotification
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit
@@ -27,9 +28,9 @@ object NotificationHistoryStore {
 
     private val retentionLock = ReentrantLock()
 
-    private fun <T> withHistoryMutation(operation: () -> T): T {
+    private fun <T> withHistoryMutation(context: Context, operation: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            check(retentionLock.tryLock()) { "通知历史正在处理，请稍后重试" }
+            check(retentionLock.tryLock()) { context.getString(R.string.history_store_busy) }
         } else retentionLock.lock()
         try { return operation() } finally { retentionLock.unlock() }
     }
@@ -114,7 +115,7 @@ object NotificationHistoryStore {
                     changedRetention = true
                     if (!UserSettings.persistNotificationHistoryRetentionPolicy(
                             appContext, HistoryRetentionPolicy(0, HistoryRetentionUnit.FOREVER),
-                        )) throw IOException("无法持久保存历史保留期限")
+                        )) throw IOException(appContext.getString(R.string.history_store_retention_save_failed))
                 }
                 db.setTransactionSuccessful()
             } finally {
@@ -124,7 +125,10 @@ object NotificationHistoryStore {
             if (changedRetention) {
                 UserSettings.setNotificationHistoryRetentionPolicy(appContext, expectedPolicy)
                 if (!UserSettings.persistNotificationHistoryRetentionPolicy(appContext, expectedPolicy)) {
-                    throw HistoryRetentionRestoreException(error)
+                    throw HistoryRetentionRestoreException(
+                        error,
+                        appContext.getString(R.string.history_restore_failed),
+                    )
                 }
             }
             throw error
@@ -132,7 +136,7 @@ object NotificationHistoryStore {
         NotificationHistoryImportResult(inserted, duplicates, expired)
     }
 
-    fun setRetentionPolicy(context: Context, policy: HistoryRetentionPolicy): Int = withHistoryMutation {
+    fun setRetentionPolicy(context: Context, policy: HistoryRetentionPolicy): Int = withHistoryMutation(context) {
         UserSettings.setNotificationHistoryRetentionPolicy(context, policy)
         purgeExpired(context, policy)
     }
@@ -166,7 +170,7 @@ object NotificationHistoryStore {
             put("captured_at", System.currentTimeMillis())
             put("active", 1)
             put("decision", "CAPTURED")
-            put("decision_detail", "已捕获，等待规则处理")
+            put("decision_detail", appContext.getString(R.string.history_decision_captured))
         }
         val db = database(appContext).writableDatabase
         db.beginTransaction()
@@ -210,7 +214,7 @@ object NotificationHistoryStore {
         )
     }
 
-    fun deleteEntry(context: Context, id: Long): Int = withHistoryMutation {
+    fun deleteEntry(context: Context, id: Long): Int = withHistoryMutation(context) {
         database(context.applicationContext).writableDatabase.delete(
             TABLE_HISTORY,
             "id = ?",
@@ -218,7 +222,7 @@ object NotificationHistoryStore {
         )
     }
 
-    fun deletePackage(context: Context, sourcePackage: String): Int = withHistoryMutation {
+    fun deletePackage(context: Context, sourcePackage: String): Int = withHistoryMutation(context) {
         database(context.applicationContext).writableDatabase.delete(
             TABLE_HISTORY,
             "package_name = ?",
@@ -226,11 +230,11 @@ object NotificationHistoryStore {
         )
     }
 
-    fun clear(context: Context): Int = withHistoryMutation {
+    fun clear(context: Context): Int = withHistoryMutation(context) {
         database(context.applicationContext).writableDatabase.delete(TABLE_HISTORY, null, null)
     }
 
-    fun purgeExpired(context: Context, policy: HistoryRetentionPolicy): Int = withHistoryMutation {
+    fun purgeExpired(context: Context, policy: HistoryRetentionPolicy): Int = withHistoryMutation(context) {
         val cutoff = policy.cutoffMillis() ?: return@withHistoryMutation 0
         database(context.applicationContext).writableDatabase.delete(
             TABLE_HISTORY,
@@ -513,7 +517,7 @@ object NotificationHistoryStore {
             }
             if (oldVersion < 5) {
                 db.execSQL("ALTER TABLE $TABLE_HISTORY ADD COLUMN decision TEXT NOT NULL DEFAULT 'UNKNOWN'")
-                db.execSQL("ALTER TABLE $TABLE_HISTORY ADD COLUMN decision_detail TEXT NOT NULL DEFAULT '旧版本记录没有处理详情'")
+                db.execSQL("ALTER TABLE $TABLE_HISTORY ADD COLUMN decision_detail TEXT NOT NULL DEFAULT 'No processing details in legacy record'")
             }
         }
     }

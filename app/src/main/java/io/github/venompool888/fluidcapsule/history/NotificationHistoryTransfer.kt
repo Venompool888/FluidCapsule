@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 import java.io.File
@@ -68,7 +69,7 @@ class NotificationHistoryTransfer(context: Context) {
 
     fun confirmImport(includeExpired: Boolean) {
         val confirmed = state as? HistoryTransferState.Preview ?: return
-        work("正在导入通知历史…") {
+        work(appContext.getString(R.string.history_transfer_importing)) {
             val latest = review(confirmed.file)
             if (latest.policy != confirmed.policy || latest.expired != confirmed.expired) {
                 latest
@@ -78,11 +79,18 @@ class NotificationHistoryTransfer(context: Context) {
                         appContext, confirmed.file, latest.policy, includeExpired, latest.cutoffMillis,
                     )
                     deleteStagedFile()
-                    HistoryTransferState.Finished(
-                        "新增 ${result.inserted} 条，重复跳过 ${result.duplicates} 条，过期跳过 ${result.expired} 条。" +
-                            if (includeExpired) "\n历史保留期限已设为永久。" else "",
-                        true,
+                    val summary = appContext.getString(
+                        R.string.history_transfer_import_result,
+                        result.inserted,
+                        result.duplicates,
+                        result.expired,
                     )
+                    val suffix = if (includeExpired) {
+                        appContext.getString(R.string.history_transfer_retention_forever)
+                    } else {
+                        ""
+                    }
+                    HistoryTransferState.Finished(summary + suffix, true)
                 } catch (_: HistoryRetentionChangedException) {
                     review(confirmed.file)
                 }
@@ -101,7 +109,12 @@ class NotificationHistoryTransfer(context: Context) {
     }
 
     fun interrupted() {
-        publish(HistoryTransferState.Finished("上次操作已中断，请重新选择文件。", false))
+        publish(
+            HistoryTransferState.Finished(
+                appContext.getString(R.string.history_transfer_interrupted),
+                false,
+            ),
+        )
     }
 
     fun close() {
@@ -113,7 +126,7 @@ class NotificationHistoryTransfer(context: Context) {
         executor.shutdown()
     }
 
-    private fun export(uri: Uri) = work("正在导出通知历史…", exporting = true) {
+    private fun export(uri: Uri) = work(appContext.getString(R.string.history_transfer_exporting), exporting = true) {
         val file = File.createTempFile(TEMP_PREFIX, ".json", appContext.cacheDir)
         try {
             val version = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName.orEmpty()
@@ -123,13 +136,16 @@ class NotificationHistoryTransfer(context: Context) {
             requireNotNull(appContext.contentResolver.openOutputStream(uri, "wt")).use { output ->
                 file.inputStream().use { it.copyTo(output) }
             }
-            HistoryTransferState.Finished("已导出 $count 条通知历史。", true)
+            HistoryTransferState.Finished(
+                appContext.getString(R.string.history_transfer_exported, count),
+                true,
+            )
         } finally {
             file.delete()
         }
     }
 
-    private fun prepareImport(uri: Uri) = work("正在读取并校验备份…") {
+    private fun prepareImport(uri: Uri) = work(appContext.getString(R.string.history_transfer_verifying)) {
         val file = File.createTempFile(TEMP_PREFIX, ".json", appContext.cacheDir)
         stagedFile = file
         requireNotNull(appContext.contentResolver.openInputStream(uri)).use { input ->
@@ -157,9 +173,11 @@ class NotificationHistoryTransfer(context: Context) {
             } catch (error: Exception) {
                 deleteStagedFile()
                 HistoryTransferState.Finished(
-                    if (error is HistoryRetentionRestoreException) error.message!!
-                    else if (exporting) "导出失败，目标文件可能不完整，请重新导出。"
-                    else "无法读取或导入备份。请确认文件是有效的通知历史 JSON 备份，且存储空间和文件访问权限正常。",
+                    when {
+                        error is HistoryRetentionRestoreException -> error.message!!
+                        exporting -> appContext.getString(R.string.history_transfer_export_failed)
+                        else -> appContext.getString(R.string.history_transfer_import_failed)
+                    },
                     false,
                 )
             }

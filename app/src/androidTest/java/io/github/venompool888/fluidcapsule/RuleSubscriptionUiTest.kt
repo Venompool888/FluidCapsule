@@ -50,6 +50,8 @@ class RuleSubscriptionUiTest {
     private val context = instrumentation.targetContext
     private lateinit var fake: FakeGateway
 
+    private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)
+
     @Before
     fun setup() {
         context.getSharedPreferences("rule_subscription", 0).edit().clear().commit()
@@ -68,8 +70,9 @@ class RuleSubscriptionUiTest {
         fake.offerUpdate = false
         ActivityScenario.launch(MainActivity::class.java).use {
             openRulesSheet()
-            composeRule.onNodeWithContentDescription("订阅规则更新").assertIsOn()
-            composeRule.onNodeWithText("已安装规则：1", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithContentDescription(str(R.string.rules_sheet_sub_title)).assertIsOn()
+            val installedPrefix = str(R.string.rules_sheet_installed, 1, "").substringBefore("·").trim()
+            composeRule.onNodeWithText(installedPrefix, substring = true).assertIsDisplayed()
         }
     }
 
@@ -77,14 +80,14 @@ class RuleSubscriptionUiTest {
     fun availableUpdateShowsOneDialogAndLaterSuppressesRepeat() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await { fake.checks.get() >= 1 }
-            awaitNodeText("有新的规则更新")
-            composeRule.onNodeWithText("有新的规则更新").assertIsDisplayed()
-            composeRule.onNodeWithText("稍后").performClick()
-            awaitNodeAbsent("有新的规则更新")
+            awaitNodeText(str(R.string.rule_update_dialog_title))
+            composeRule.onNodeWithText(str(R.string.rule_update_dialog_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(str(R.string.rule_update_dialog_dismiss)).performClick()
+            awaitNodeAbsent(str(R.string.rule_update_dialog_title))
             scenario.recreate()
             await { fake.checks.get() >= 2 }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("有新的规则更新").assertDoesNotExist()
+            composeRule.onNodeWithText(str(R.string.rule_update_dialog_title)).assertDoesNotExist()
             assertEquals(1, fake.dismissals.get())
         }
     }
@@ -93,13 +96,13 @@ class RuleSubscriptionUiTest {
     fun canceledDialogDoesNotReprompt() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await { fake.checks.get() >= 1 }
-            awaitNodeText("有新的规则更新")
+            awaitNodeText(str(R.string.rule_update_dialog_title))
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            awaitNodeAbsent("有新的规则更新")
+            awaitNodeAbsent(str(R.string.rule_update_dialog_title))
             scenario.recreate()
             await { fake.checks.get() >= 2 }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("有新的规则更新").assertDoesNotExist()
+            composeRule.onNodeWithText(str(R.string.rule_update_dialog_title)).assertDoesNotExist()
             assertEquals(1, fake.dismissals.get())
         }
     }
@@ -109,13 +112,13 @@ class RuleSubscriptionUiTest {
         fake.failInstall = true
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await { fake.checks.get() >= 1 }
-            awaitNodeText("立即更新")
-            composeRule.onNodeWithText("立即更新").performClick()
+            awaitNodeText(str(R.string.rule_update_dialog_confirm))
+            composeRule.onNodeWithText(str(R.string.rule_update_dialog_confirm)).performClick()
             await { fake.installs.get() >= 1 }
             scenario.recreate()
             await { fake.checks.get() >= 2 }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("有新的规则更新").assertDoesNotExist()
+            composeRule.onNodeWithText(str(R.string.rule_update_dialog_title)).assertDoesNotExist()
         }
     }
 
@@ -123,8 +126,8 @@ class RuleSubscriptionUiTest {
     fun updateTapInstallsExactlyOnce() {
         ActivityScenario.launch(MainActivity::class.java).use {
             await { fake.checks.get() >= 1 }
-            awaitNodeText("立即更新")
-            composeRule.onNodeWithText("立即更新").performClick()
+            awaitNodeText(str(R.string.rule_update_dialog_confirm))
+            composeRule.onNodeWithText(str(R.string.rule_update_dialog_confirm)).performClick()
             await { fake.installs.get() == 1 }
             assertEquals(1, fake.installs.get())
         }
@@ -169,8 +172,8 @@ class RuleSubscriptionUiTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 await { state.lastSuccessfulCheckMillis > 0 }
-                awaitNodeText("立即更新")
-                composeRule.onNodeWithText("立即更新").performClick()
+                awaitNodeText(str(R.string.rule_update_dialog_confirm))
+                composeRule.onNodeWithText(str(R.string.rule_update_dialog_confirm)).performClick()
                 await { store.loadLatest()?.pack?.version == 2 }
                 assertEquals("Synthetic secure number", store.loadLatest()!!.pack.otpKeywords.single().phrase)
             }
@@ -186,19 +189,19 @@ class RuleSubscriptionUiTest {
             Thread.sleep(300)
             assertEquals(0, fake.checks.get())
             openRulesSheet()
-            composeRule.onNodeWithText("检查规则更新").performClick()
+            composeRule.onNodeWithText(str(R.string.rules_sheet_check_btn)).performClick()
             await { fake.checks.get() == 1 }
             assertTrue(fake.lastForce)
         }
     }
 
     private fun openRulesSheet() {
-        composeRule.onNodeWithText("应用与规则").performClick()
+        composeRule.onNodeWithText(str(R.string.tab_apps_and_rules)).performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag("rule_subscription_pill").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("rule_subscription_pill").performClick()
-        awaitNodeText("订阅规则更新")
+        awaitNodeText(str(R.string.rules_sheet_sub_title))
     }
 
     private fun awaitNodeText(text: String) {

@@ -65,8 +65,9 @@ class TargetDeviceSmokeTest {
 
     @Test
     fun testHistoryUsesOneContinuousScrollContainer() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch(MainActivity::class.java).use {
-            composeRule.onNodeWithText("历史").performClick()
+            composeRule.onNodeWithText(context.getString(R.string.tab_history)).performClick()
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithTag("history_list").fetchSemanticsNodes().isNotEmpty()
             }
@@ -103,7 +104,7 @@ class TargetDeviceSmokeTest {
             ).build()
 
             assertEquals(1, notification.actions.size)
-            assertEquals("关闭", notification.actions.single().title.toString())
+            assertEquals(context.getString(R.string.notif_action_dismiss), notification.actions.single().title.toString())
             assertEquals(
                 Notification.Action.SEMANTIC_ACTION_DELETE,
                 notification.actions.single().semanticAction,
@@ -134,7 +135,10 @@ class TargetDeviceSmokeTest {
         ).build()
 
         assertEquals(
-            listOf("复制验证码", "关闭"),
+            listOf(
+                context.getString(R.string.notif_action_copy_otp),
+                context.getString(R.string.notif_action_dismiss),
+            ),
             notification.actions.map { it.title.toString() },
         )
         assertEquals(R.drawable.ic_content_copy, notification.actions[0].getIcon().resId)
@@ -174,7 +178,13 @@ class TargetDeviceSmokeTest {
             ),
         ).build()
 
-        assertEquals(listOf("打开回复", "关闭"), notification.actions.map { it.title.toString() })
+        assertEquals(
+            listOf(
+                context.getString(R.string.notif_action_open_reply),
+                context.getString(R.string.notif_action_dismiss),
+            ),
+            notification.actions.map { it.title.toString() },
+        )
         assertEquals(R.drawable.ic_reply, notification.actions[0].getIcon().resId)
         assertEquals(R.drawable.ic_close, notification.actions[1].getIcon().resId)
     }

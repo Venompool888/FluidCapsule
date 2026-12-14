@@ -12,16 +12,33 @@ data class AppRule(
     val excludeKeywords: String = "",
     val recordHistory: Boolean = true,
 ) {
-    fun matches(text: String): RuleMatchResult {
+    fun matches(text: String, locale: java.util.Locale = java.util.Locale.ENGLISH): RuleMatchResult {
         val normalized = text.lowercase()
         val includes = keywordList(includeKeywords)
         val excludes = keywordList(excludeKeywords)
         val excluded = excludes.firstOrNull { it.lowercase() in normalized }
-        if (excluded != null) return RuleMatchResult(false, "命中排除关键词：$excluded")
-        if (includes.isNotEmpty() && includes.none { it.lowercase() in normalized }) {
-            return RuleMatchResult(false, "未命中任何包含关键词")
+        if (excluded != null) {
+            val detail = when (locale.appLocaleBucket()) {
+                AppLocaleBucket.ZH -> "命中排除关键词：$excluded"
+                AppLocaleBucket.RU -> "Совпадение с исключением: $excluded"
+                AppLocaleBucket.EN -> "Matched exclude keyword: $excluded"
+            }
+            return RuleMatchResult(false, detail)
         }
-        return RuleMatchResult(true, "规则匹配")
+        if (includes.isNotEmpty() && includes.none { it.lowercase() in normalized }) {
+            val detail = when (locale.appLocaleBucket()) {
+                AppLocaleBucket.ZH -> "未命中任何包含关键词"
+                AppLocaleBucket.RU -> "Не найдено обязательных ключевых слов"
+                AppLocaleBucket.EN -> "No include keyword matched"
+            }
+            return RuleMatchResult(false, detail)
+        }
+        val detail = when (locale.appLocaleBucket()) {
+            AppLocaleBucket.ZH -> "规则匹配"
+            AppLocaleBucket.RU -> "Правило сработало"
+            AppLocaleBucket.EN -> "Rule matched"
+        }
+        return RuleMatchResult(true, detail)
     }
 
     companion object {

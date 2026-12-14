@@ -30,7 +30,9 @@ class OpenOriginalActivity : Activity() {
         if (handled) return
         handled = true
 
-        CapsuleCoordinator.consume(this, intent.getStringExtra(EXTRA_EVENT_ID))
+        if (intent.getBooleanExtra(EXTRA_CONSUME_ON_OPEN, true)) {
+            CapsuleCoordinator.consume(this, intent.getStringExtra(EXTRA_EVENT_ID))
+        }
 
         val original = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(EXTRA_ORIGINAL_INTENT, PendingIntent::class.java)
@@ -109,5 +111,6 @@ class OpenOriginalActivity : Activity() {
         const val EXTRA_VERIFICATION_URL = "verification_url"
         const val EXTRA_SOURCE_PACKAGE = "source_package"
         const val EXTRA_EVENT_ID = "event_id"
+        const val EXTRA_CONSUME_ON_OPEN = "consume_on_open"
     }
 }
