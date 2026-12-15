@@ -22,6 +22,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class ShizukuAvailability {
     NOT_INSTALLED,
@@ -40,7 +42,11 @@ object SensitiveNotificationGrantManager {
     const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     const val SHIZUKU_WEBSITE_URL = "https://shizuku.rikka.app/"
     const val REQUEST_CODE_SHIZUKU_PERMISSION = 1048
-    private const val SERVICE_TIMEOUT_MS = 10_000L
+    internal const val SERVICE_TIMEOUT_MS = 10_000L
+
+    private val binderExecutor = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "FcShizuku-ipc").apply { isDaemon = true }
+    }
 
     fun resolveShizukuAvailability(
         installed: Boolean,
@@ -160,9 +166,25 @@ object SensitiveNotificationGrantManager {
             .debuggable(BuildConfig.DEBUG)
             .version(BuildConfig.VERSION_CODE)
 
+        val bindAttempted = AtomicBoolean(false)
+        val unbound = AtomicBoolean(false)
+        val finished = AtomicBoolean(false)
         val serviceDeferred = CompletableDeferred<ISensitiveNotificationGrantService>()
-        val connection = object : ServiceConnection {
+        lateinit var connection: ServiceConnection
+
+        fun unbindOnce() {
+            if (bindAttempted.get() && unbound.compareAndSet(false, true)) {
+                runCatching { Shizuku.unbindUserService(args, connection, true) }
+            }
+        }
+
+        connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (finished.get()) {
+                    // Late connection arriving after timeout/cancellation: immediately tear down.
+                    unbindOnce()
+                    return
+                }
                 val proxy = ISensitiveNotificationGrantService.Stub.asInterface(service)
                 if (proxy != null) {
                     serviceDeferred.complete(proxy)
@@ -182,24 +204,36 @@ object SensitiveNotificationGrantManager {
             }
         }
 
-        return withTimeoutOrNull(SERVICE_TIMEOUT_MS) {
-            try {
-                withContext(Dispatchers.IO) {
-                    Shizuku.bindUserService(args, connection)
+        val locale = context.activeLocale()
+        return try {
+            withTimeoutOrNull(SERVICE_TIMEOUT_MS) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        bindAttempted.set(true)
+                        Shizuku.bindUserService(args, connection)
+                    }
                     val service = serviceDeferred.await()
-                    parseGrantServiceResult(
-                        service.grantSensitiveNotifications(),
-                        locale = context.activeLocale(),
-                    )
+                    // Run blocking Binder IPC off coroutine structured-concurrency wait so
+                    // withTimeoutOrNull can immediately cancel and unbind on timeout.
+                    val resultDeferred = CompletableDeferred<String?>()
+                    binderExecutor.execute {
+                        try {
+                            resultDeferred.complete(service.grantSensitiveNotifications())
+                        } catch (t: Throwable) {
+                            resultDeferred.completeExceptionally(t)
+                        }
+                    }
+                    parseGrantServiceResult(resultDeferred.await(), locale = locale)
+                } catch (t: Throwable) {
+                    SensitiveGrantOutcome.Failed(t.message.orEmpty().ifBlank { t.javaClass.simpleName })
                 }
-            } catch (t: Throwable) {
-                SensitiveGrantOutcome.Failed(t.message.orEmpty().ifBlank { t.javaClass.simpleName })
-            } finally {
-                withContext(NonCancellable) {
-                    runCatching { Shizuku.unbindUserService(args, connection, true) }
-                }
+            } ?: SensitiveGrantOutcome.Failed(context.getString(R.string.shizuku_err_timeout))
+        } finally {
+            finished.set(true)
+            withContext(NonCancellable + Dispatchers.IO) {
+                unbindOnce()
             }
-        } ?: SensitiveGrantOutcome.Failed(context.getString(R.string.shizuku_err_timeout))
+        }
     }
 
     fun openShizukuApp(context: Context): Boolean {

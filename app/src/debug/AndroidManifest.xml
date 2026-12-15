@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/network_security_config" />
+    <application android:networkSecurityConfig="@xml/network_security_config">
+        <!-- Debug-only CLI receiver protected by DUMP; intentionally absent from release manifests. -->
+        <receiver
+            android:name=".cli.FluidCapsuleCliReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="io.github.venompool888.fluidcapsule.CLI" />
+            </intent-filter>
+        </receiver>
+    </application>
 </manifest>

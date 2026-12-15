@@ -38,7 +38,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -51,16 +56,35 @@ android {
 
     lint {
         disable += setOf(
-            // This is a private, sideloaded CPH2797 utility that intentionally enumerates
-            // installed applications and offers explicit keep-alive controls.
-            "BatteryLife",
             "AndroidGradlePluginVersion",
             "GradleDependency",
             // API guards are intentionally retained at subsystem boundaries even though
-            // the installable 1.0 build is restricted to API 36.
+            // the installable build is restricted to API 36.
             "ObsoleteSdkInt",
             "OldTargetApi",
         )
+    }
+}
+
+val releaseSigningConfigured = android.signingConfigs.findByName("release") != null
+val allowUnsignedRelease = providers.gradleProperty("allowUnsignedRelease")
+    .map { it.equals("true", ignoreCase = true) }
+    .orElse(false)
+
+tasks.configureEach {
+    if (name == "assembleRelease" || name == "bundleRelease" || name == "packageRelease") {
+        val hasSigning = releaseSigningConfigured
+        val allowUnsigned = allowUnsignedRelease
+        doFirst {
+            if (!hasSigning && !allowUnsigned.get()) {
+                throw GradleException(
+                    "Release signing config is missing. Set FLUID_CAPSULE_KEYSTORE_PATH, " +
+                        "FLUID_CAPSULE_KEYSTORE_PASSWORD, FLUID_CAPSULE_KEY_ALIAS, and " +
+                        "FLUID_CAPSULE_KEY_PASSWORD (or pass -PallowUnsignedRelease=true for " +
+                        "unsigned local verification builds).",
+                )
+            }
+        }
     }
 }
 
@@ -78,7 +102,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.core:core-ktx:1.19.1")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")

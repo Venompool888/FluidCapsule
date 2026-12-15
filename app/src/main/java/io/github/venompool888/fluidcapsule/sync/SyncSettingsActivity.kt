@@ -1,13 +1,13 @@
 package io.github.venompool888.fluidcapsule.sync
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -24,16 +24,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -43,11 +46,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,7 +73,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,14 +80,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -96,8 +100,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.venompool888.fluidcapsule.R
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
 import io.github.venompool888.fluidcapsule.settings.AppRule
 import io.github.venompool888.fluidcapsule.settings.AppRuleActivity
 import io.github.venompool888.fluidcapsule.settings.AppRuleStore
@@ -105,6 +112,7 @@ import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
 import io.github.venompool888.fluidcapsule.settings.ThemeMode
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 import io.github.venompool888.fluidcapsule.settings.activeLocale
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import io.github.venompool888.fluidcapsule.ui.components.ConfirmAlertDialog
 import io.github.venompool888.fluidcapsule.ui.components.RelativeTimeFormatter
 import io.github.venompool888.fluidcapsule.ui.components.RuleSummaryChips
@@ -115,14 +123,13 @@ import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
 import io.github.venompool888.fluidcapsule.ui.components.splitFormattedAroundNumber
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
+import io.github.venompool888.fluidcapsule.ui.motion.applyNativeRefreshRate
 import io.github.venompool888.fluidcapsule.ui.motion.pressScale
 import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
 import io.github.venompool888.fluidcapsule.ui.theme.configureEdgeToEdgeForTheme
 import io.github.venompool888.fluidcapsule.ui.theme.isDarkThemeForContext
 import io.github.venompool888.fluidcapsule.ui.withFluidThemeMode
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.URI
@@ -138,13 +145,23 @@ private data class SyncUiSnapshot(
     val lastSkipped: String = "",
     val lastSkippedAt: Long = 0L,
     val cachedStateJson: String = "",
+    val cachedLocaleTag: String = "",
     val deviceState: SyncDeviceState? = null,
     val sendableDevices: List<SyncDevice> = emptyList(),
+    val pinnedPeerKeys: Map<String, String> = emptyMap(),
 )
 
 class SyncSettingsActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val snackbarHostState = SnackbarHostState()
+    private lateinit var syncPrefs: SharedPreferences
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        mainHandler.post {
+            if (!isFinishing && !isDestroyed) {
+                refreshLocalSnapshot()
+            }
+        }
+    }
 
     private var themeModeState by mutableStateOf(ThemeMode.SYSTEM)
     private var dynamicColorState by mutableStateOf(false)
@@ -155,8 +172,10 @@ class SyncSettingsActivity : ComponentActivity() {
 
     private var codeMode by mutableStateOf(true)
     private var serverDraft by mutableStateOf("")
+    // Enrollment code and password stay in memory only and are never written to savedInstanceState.
     private var codeDraft by mutableStateOf("")
     private var usernameDraft by mutableStateOf("")
+    private var passwordDraft by mutableStateOf("")
 
     private var connectError by mutableStateOf<String?>(null)
     private var isConnecting by mutableStateOf(false)
@@ -174,14 +193,29 @@ class SyncSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = getString(R.string.activity_sync_settings_label)
+        syncPrefs = applicationContext.getSharedPreferences(SyncConfig.PREFS_NAME, Context.MODE_PRIVATE)
         codeMode = savedInstanceState?.getBoolean(KEY_CODE_MODE, true) ?: true
         serverDraft = savedInstanceState?.getString(KEY_SERVER).orEmpty()
-        codeDraft = savedInstanceState?.getString(KEY_CODE).orEmpty()
         usernameDraft = savedInstanceState?.getString(KEY_USERNAME).orEmpty()
 
         refreshThemeAndConfig()
-        enableEdgeToEdge()
         configureEdgeToEdgeForTheme(this, isDarkThemeForContext(this, themeModeState))
+        window.applyNativeRefreshRate(this)
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    SyncRealtimeService.connectedFlow.collect {
+                        refreshLocalSnapshot()
+                    }
+                }
+                launch {
+                    SyncConfig.changes.collect {
+                        refreshLocalSnapshot()
+                    }
+                }
+            }
+        }
 
         setContent {
             FluidCapsuleTheme(
@@ -200,6 +234,8 @@ class SyncSettingsActivity : ComponentActivity() {
                     onCodeDraftChange = { codeDraft = it.uppercase(Locale.ROOT) },
                     usernameDraft = usernameDraft,
                     onUsernameDraftChange = { usernameDraft = it },
+                    passwordDraft = passwordDraft,
+                    onPasswordDraftChange = { passwordDraft = it },
                     connectError = connectError,
                     onDismissConnectError = { connectError = null },
                     isConnecting = isConnecting,
@@ -223,12 +259,22 @@ class SyncSettingsActivity : ComponentActivity() {
                     },
                     onOpenSyncedSmsRule = ::openSyncedSmsRule,
                     onToggleDevice = ::toggleDeviceRoute,
+                    onTrustNewPeerKey = ::trustNewPeerKey,
                     onPullNow = ::pullNow,
                     onDisconnect = ::disconnectNow,
-                    onPollTick = ::refreshLocalSnapshot,
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        syncPrefs.registerOnSharedPreferenceChangeListener(prefsListener)
+    }
+
+    override fun onStop() {
+        syncPrefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -239,10 +285,15 @@ class SyncSettingsActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        codeDraft = ""
+        passwordDraft = ""
+        super.onDestroy()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(KEY_CODE_MODE, codeMode)
         outState.putString(KEY_SERVER, serverDraft)
-        outState.putString(KEY_CODE, codeDraft)
         outState.putString(KEY_USERNAME, usernameDraft)
         super.onSaveInstanceState(outState)
     }
@@ -257,12 +308,18 @@ class SyncSettingsActivity : ComponentActivity() {
         val config = SyncConfig(this)
         val connected = config.isConnected
         val cachedJson = config.cachedState
+        val locale = activeLocale()
+        val localeTag = locale.toLanguageTag()
         val previous = snapshotState
-        val parsedState = if (cachedJson == previous.cachedStateJson && previous.deviceState != null) {
+        val parsedState = if (
+            cachedJson == previous.cachedStateJson &&
+            localeTag == previous.cachedLocaleTag &&
+            previous.deviceState != null
+        ) {
             previous.deviceState
         } else {
             cachedJson.takeIf { it.isNotBlank() }?.let { raw ->
-                runCatching { SyncEngine.parseState(JSONObject(raw)) }.getOrNull()
+                runCatching { SyncEngine.parseState(JSONObject(raw), locale) }.getOrNull()
             }
         }
         val sendable = parsedState?.devices?.filter { device ->
@@ -279,14 +336,16 @@ class SyncSettingsActivity : ComponentActivity() {
             lastSkipped = config.lastSkipped,
             lastSkippedAt = config.lastSkippedAt,
             cachedStateJson = cachedJson,
+            cachedLocaleTag = localeTag,
             deviceState = parsedState,
             sendableDevices = sendable,
+            pinnedPeerKeys = config.allPinnedPeerKeys(),
         )
         syncedSmsRuleState = AppRuleStore.get(this, packageName)
         syncedSmsOtpOnlyState = NotificationWhitelist.isOtpOnly(this, packageName)
     }
 
-    private fun requestConnect(password: String) {
+    private fun requestConnect() {
         if (isConnecting) return
         val normalized = runCatching { SyncApi.normalizeServer(serverDraft, locale = activeLocale()) }
         val server = normalized.getOrElse { error ->
@@ -295,11 +354,12 @@ class SyncSettingsActivity : ComponentActivity() {
         }
         val trimmedCode = codeDraft.trim().uppercase(Locale.ROOT)
         val trimmedUsername = usernameDraft.trim()
+        val currentPassword = passwordDraft
         if (codeMode && trimmedCode.isBlank()) {
             connectError = getString(R.string.sync_err_enter_code)
             return
         }
-        if (!codeMode && (trimmedUsername.isBlank() || password.isEmpty())) {
+        if (!codeMode && (trimmedUsername.isBlank() || currentPassword.isEmpty())) {
             connectError = getString(R.string.sync_err_enter_credentials)
             return
         }
@@ -310,12 +370,14 @@ class SyncSettingsActivity : ComponentActivity() {
             server = server,
             code = if (codeMode) trimmedCode else "",
             username = if (codeMode) "" else trimmedUsername,
-            password = if (codeMode) "" else password,
+            password = if (codeMode) "" else currentPassword,
         )
         runSyncWork(
             work = { SyncEngine.connect(this, credentials) },
             onSuccess = {
                 isConnecting = false
+                codeDraft = ""
+                passwordDraft = ""
                 lastPullCount = null
                 refreshLocalSnapshot()
             },
@@ -324,6 +386,8 @@ class SyncSettingsActivity : ComponentActivity() {
                 refreshLocalSnapshot()
                 // Registration may succeed before a subsequent device refresh fails.
                 if (SyncConfig(this).isConnected) {
+                    codeDraft = ""
+                    passwordDraft = ""
                     showSnackbar(getString(R.string.sync_connect_refresh_failed, error.readableMessage()))
                 } else {
                     connectError = error.readableMessage()
@@ -378,6 +442,25 @@ class SyncSettingsActivity : ComponentActivity() {
         )
     }
 
+    private fun trustNewPeerKey(device: SyncDevice) {
+        if (device.publicKey.isBlank() || isDisconnecting) return
+        runSyncWork(
+            work = { SyncEngine.trustPeerKey(this, device.id, device.publicKey) },
+            onSuccess = {
+                refreshLocalSnapshot()
+                val msg = when (activeLocale().appLocaleBucket()) {
+                    AppLocaleBucket.ZH -> "已信任「${device.name}」的新密钥指纹"
+                    AppLocaleBucket.RU -> "Новый ключ для «${device.name}» добавлен в доверенные"
+                    AppLocaleBucket.EN -> "Trusted new encryption key for ${device.name}"
+                }
+                showSnackbar(msg)
+            },
+            onFailure = { error ->
+                showSnackbar(error.readableMessage())
+            },
+        )
+    }
+
     private fun pullNow() {
         if (isPulling || isDisconnecting) return
         isPulling = true
@@ -412,6 +495,8 @@ class SyncSettingsActivity : ComponentActivity() {
                 isDisconnecting = false
                 lastPullCount = null
                 connectError = null
+                codeDraft = ""
+                passwordDraft = ""
                 pendingDeviceIds = emptySet()
                 optimisticReceiveFrom = emptyMap()
                 refreshLocalSnapshot()
@@ -455,7 +540,6 @@ class SyncSettingsActivity : ComponentActivity() {
     companion object {
         private const val KEY_CODE_MODE = "codeMode"
         private const val KEY_SERVER = "server"
-        private const val KEY_CODE = "code"
         private const val KEY_USERNAME = "username"
     }
 }
@@ -474,6 +558,8 @@ private fun SyncSettingsScreen(
     onCodeDraftChange: (String) -> Unit,
     usernameDraft: String,
     onUsernameDraftChange: (String) -> Unit,
+    passwordDraft: String,
+    onPasswordDraftChange: (String) -> Unit,
     connectError: String?,
     onDismissConnectError: () -> Unit,
     isConnecting: Boolean,
@@ -486,23 +572,15 @@ private fun SyncSettingsScreen(
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
     onRefreshDevices: () -> Unit,
-    onConnect: (String) -> Unit,
+    onConnect: () -> Unit,
     onClearLastError: () -> Unit,
     onClearLastSkipped: () -> Unit,
     onOpenSyncedSmsRule: () -> Unit,
     onToggleDevice: (SyncDevice, Boolean) -> Unit,
+    onTrustNewPeerKey: (SyncDevice) -> Unit,
     onPullNow: () -> Unit,
     onDisconnect: () -> Unit,
-    onPollTick: () -> Unit,
 ) {
-    LaunchedEffect(snapshot.isConnected) {
-        if (!snapshot.isConnected) return@LaunchedEffect
-        while (isActive) {
-            onPollTick()
-            delay(1_000L)
-        }
-    }
-
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val reducedMotion = rememberReducedMotion()
     val isBusy = isConnecting || isRefreshingDevices || isPulling || isDisconnecting || pendingDeviceIds.isNotEmpty()
@@ -513,7 +591,15 @@ private fun SyncSettingsScreen(
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .imePadding(),
+            )
+        },
         topBar = {
             Column {
                 TopAppBar(
@@ -562,9 +648,7 @@ private fun SyncSettingsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding(),
+                .padding(top = innerPadding.calculateTopPadding()),
         ) {
             AnimatedContent(
                 targetState = snapshot.isConnected,
@@ -594,6 +678,7 @@ private fun SyncSettingsScreen(
                         onClearLastSkipped = onClearLastSkipped,
                         onOpenSyncedSmsRule = onOpenSyncedSmsRule,
                         onToggleDevice = onToggleDevice,
+                        onTrustNewPeerKey = onTrustNewPeerKey,
                         onPullNow = onPullNow,
                         onRequestDisconnect = { showDisconnectDialog = true },
                     )
@@ -607,6 +692,8 @@ private fun SyncSettingsScreen(
                         onCodeDraftChange = onCodeDraftChange,
                         usernameDraft = usernameDraft,
                         onUsernameDraftChange = onUsernameDraftChange,
+                        passwordDraft = passwordDraft,
+                        onPasswordDraftChange = onPasswordDraftChange,
                         connectError = connectError,
                         onDismissConnectError = onDismissConnectError,
                         isConnecting = isConnecting,
@@ -644,13 +731,13 @@ private fun DisconnectedSyncContent(
     onCodeDraftChange: (String) -> Unit,
     usernameDraft: String,
     onUsernameDraftChange: (String) -> Unit,
+    passwordDraft: String,
+    onPasswordDraftChange: (String) -> Unit,
     connectError: String?,
     onDismissConnectError: () -> Unit,
     isConnecting: Boolean,
-    onConnect: (String) -> Unit,
+    onConnect: () -> Unit,
 ) {
-    // Password stays in memory only and is never written into savedInstanceState.
-    var passwordDraft by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
 
@@ -658,7 +745,8 @@ private fun DisconnectedSyncContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .imePadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -733,7 +821,7 @@ private fun DisconnectedSyncContent(
                         keyboardType = KeyboardType.Ascii,
                         imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(onDone = { onConnect(passwordDraft) }),
+                    keyboardActions = KeyboardActions(onDone = { onConnect() }),
                     shape = RoundedCornerShape(16.dp),
                     trailingIcon = {
                         if (codeDraft.isNotEmpty()) {
@@ -772,7 +860,7 @@ private fun DisconnectedSyncContent(
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = passwordDraft,
-                    onValueChange = { passwordDraft = it },
+                    onValueChange = onPasswordDraftChange,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.sync_password_label)) },
                     singleLine = true,
@@ -785,15 +873,15 @@ private fun DisconnectedSyncContent(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(onDone = { onConnect(passwordDraft) }),
+                    keyboardActions = KeyboardActions(onDone = { onConnect() }),
                     shape = RoundedCornerShape(16.dp),
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
                             Icon(
                                 imageVector = if (passwordVisible) {
-                                    Icons.Rounded.VisibilityOff
+                                    VisibilityOffVector
                                 } else {
-                                    Icons.Rounded.Visibility
+                                    VisibilityVector
                                 },
                                 contentDescription = stringResource(
                                     if (passwordVisible) {
@@ -811,7 +899,7 @@ private fun DisconnectedSyncContent(
             Spacer(modifier = Modifier.height(16.dp))
             val connectInteraction = remember { MutableInteractionSource() }
             Button(
-                onClick = { onConnect(passwordDraft) },
+                onClick = onConnect,
                 enabled = !isConnecting,
                 interactionSource = connectInteraction,
                 modifier = Modifier
@@ -849,7 +937,7 @@ private fun DisconnectedSyncContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
+                        imageVector = Icons.Rounded.Warning,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )
@@ -884,12 +972,16 @@ private fun ConnectedSyncContent(
     onClearLastSkipped: () -> Unit,
     onOpenSyncedSmsRule: () -> Unit,
     onToggleDevice: (SyncDevice, Boolean) -> Unit,
+    onTrustNewPeerKey: (SyncDevice) -> Unit,
     onPullNow: () -> Unit,
     onRequestDisconnect: () -> Unit,
 ) {
     val context = LocalContext.current
     val locale = context.activeLocale()
+    val bucket = locale.appLocaleBucket()
     val scheme = MaterialTheme.colorScheme
+    var pendingTrustDevice by remember { mutableStateOf<SyncDevice?>(null) }
+
     val localDeviceName = remember(snapshot.deviceState, snapshot.deviceId) {
         snapshot.deviceState?.devices?.find { it.id == snapshot.deviceId }?.name
             ?: "FluidCapsule · ${Build.MODEL}"
@@ -918,7 +1010,8 @@ private fun ConnectedSyncContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .imePadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -989,7 +1082,7 @@ private fun ConnectedSyncContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
+                        imageVector = Icons.Rounded.Warning,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1131,58 +1224,127 @@ private fun ConnectedSyncContent(
                         val checked = optimisticReceiveFrom[device.id] ?: (device.id in state.receiveFrom)
                         val deviceBusy = device.id in pendingDeviceIds
                         val enabled = !deviceBusy && !isDisconnecting
+                        val pinnedKey = snapshot.pinnedPeerKeys[device.id]
+                        val keyChanged = pinnedKey != null &&
+                            device.publicKey.isNotBlank() &&
+                            pinnedKey != device.publicKey.trim()
+                        val fingerprint = device.safetyNumber
                         val deviceRowInteraction = remember { MutableInteractionSource() }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 56.dp)
-                                .pressScale(deviceRowInteraction, enabled = enabled)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable(
-                                    interactionSource = deviceRowInteraction,
-                                    indication = LocalIndication.current,
-                                    enabled = enabled,
-                                ) {
-                                    onToggleDevice(device, !checked)
-                                }
-                                .padding(horizontal = 4.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 56.dp)
+                                    .pressScale(deviceRowInteraction, enabled = enabled)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable(
+                                        interactionSource = deviceRowInteraction,
+                                        indication = LocalIndication.current,
+                                        enabled = enabled,
+                                    ) {
+                                        onToggleDevice(device, !checked)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text(
-                                    text = device.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${device.platformLabel(locale)} · ${formatDeviceLastSeen(context, device.lastSeenAt)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = device.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${device.platformLabel(locale)} · ${formatDeviceLastSeen(context, device.lastSeenAt)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (fingerprint.isNotBlank()) {
+                                        val fpPrefix = when (bucket) {
+                                            AppLocaleBucket.ZH -> "安全码"
+                                            AppLocaleBucket.RU -> "Ключ"
+                                            AppLocaleBucket.EN -> "Safety key"
+                                        }
+                                        Text(
+                                            text = "$fpPrefix: $fingerprint",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = if (keyChanged) scheme.error else scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (deviceBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                }
+                                val toggleDesc = stringResource(R.string.sync_device_toggle_desc, device.name)
+                                Switch(
+                                    checked = checked,
+                                    onCheckedChange = { newValue -> onToggleDevice(device, newValue) },
+                                    enabled = enabled,
+                                    modifier = Modifier.semantics {
+                                        contentDescription = toggleDesc
+                                    },
                                 )
                             }
-                            if (deviceBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                )
+
+                            if (keyChanged) {
+                                val expectedFp = SyncCrypto.safetyNumber(pinnedKey.orEmpty())
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp, bottom = 6.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = scheme.errorContainer,
+                                    contentColor = scheme.onErrorContainer,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Warning,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = when (bucket) {
+                                                AppLocaleBucket.ZH -> "公钥已变更（原 $expectedFp），已暂停解密"
+                                                AppLocaleBucket.RU -> "Ключ изменился (было $expectedFp), расшифровка приостановлена"
+                                                AppLocaleBucket.EN -> "Key changed (pinned $expectedFp); decryption paused"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = { pendingTrustDevice = device },
+                                            colors = ButtonDefaults.textButtonColors(
+                                                contentColor = scheme.onErrorContainer,
+                                            ),
+                                        ) {
+                                            Text(
+                                                when (bucket) {
+                                                    AppLocaleBucket.ZH -> "信任新密钥"
+                                                    AppLocaleBucket.RU -> "Доверять"
+                                                    AppLocaleBucket.EN -> "Trust Key"
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            val toggleDesc = stringResource(R.string.sync_device_toggle_desc, device.name)
-                            Switch(
-                                checked = checked,
-                                onCheckedChange = { newValue -> onToggleDevice(device, newValue) },
-                                enabled = enabled,
-                                modifier = Modifier.semantics {
-                                    contentDescription = toggleDesc
-                                },
-                            )
                         }
                     }
                 }
@@ -1240,6 +1402,37 @@ private fun ConnectedSyncContent(
 
         Spacer(modifier = Modifier.height(6.dp))
     }
+
+    pendingTrustDevice?.let { device ->
+        val pinnedFp = snapshot.pinnedPeerKeys[device.id]?.let(SyncCrypto::safetyNumber).orEmpty()
+        ConfirmAlertDialog(
+            title = when (bucket) {
+                AppLocaleBucket.ZH -> "确认信任新设备密钥？"
+                AppLocaleBucket.RU -> "Доверять новому ключу устройства?"
+                AppLocaleBucket.EN -> "Trust New Encryption Key?"
+            },
+            message = when (bucket) {
+                AppLocaleBucket.ZH ->
+                    "仅在您确认「${device.name}」已重新安装或重连时继续。\n原指纹：$pinnedFp\n新指纹：${device.safetyNumber}"
+                AppLocaleBucket.RU ->
+                    "Подтвердите только если «${device.name}» было переустановлено или переподключено.\nСтарый: $pinnedFp\nНовый: ${device.safetyNumber}"
+                AppLocaleBucket.EN ->
+                    "Only confirm if you verified ${device.name} was reinstalled or re-enrolled.\nPrevious: $pinnedFp\nNew: ${device.safetyNumber}"
+            },
+            confirmLabel = when (bucket) {
+                AppLocaleBucket.ZH -> "信任新密钥"
+                AppLocaleBucket.RU -> "Доверять"
+                AppLocaleBucket.EN -> "Trust New Key"
+            },
+            dismissLabel = stringResource(R.string.common_cancel),
+            isDestructive = true,
+            onConfirm = {
+                pendingTrustDevice = null
+                onTrustNewPeerKey(device)
+            },
+            onDismiss = { pendingTrustDevice = null },
+        )
+    }
 }
 
 private fun formatDeviceLastSeen(context: Context, timestampMillis: Long): String {
@@ -1247,4 +1440,81 @@ private fun formatDeviceLastSeen(context: Context, timestampMillis: Long): Strin
     val elapsedMillis = (System.currentTimeMillis() - timestampMillis).coerceAtLeast(0L)
     if (elapsedMillis < 60_000L) return context.getString(R.string.sync_last_seen_now)
     return RelativeTimeFormatter.format(timestampMillis, locale = context.activeLocale())
+}
+
+// Inline Material Rounded eye vectors so SyncSettingsActivity has zero material-icons-extended dependency.
+private val VisibilityVector: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "SyncVisibility",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(12f, 4.5f)
+            curveTo(7f, 4.5f, 2.73f, 7.61f, 1f, 12f)
+            curveTo(2.73f, 16.39f, 7f, 19.5f, 12f, 19.5f)
+            reflectiveCurveTo(21.27f, 16.39f, 23f, 12f)
+            curveTo(21.27f, 7.61f, 17f, 4.5f, 12f, 4.5f)
+            close()
+            moveTo(12f, 17f)
+            curveTo(9.24f, 17f, 7f, 14.76f, 7f, 12f)
+            reflectiveCurveTo(9.24f, 7f, 12f, 7f)
+            reflectiveCurveTo(17f, 9.24f, 17f, 12f)
+            reflectiveCurveTo(14.76f, 17f, 12f, 17f)
+            close()
+            moveTo(12f, 9f)
+            curveTo(10.34f, 9f, 9f, 10.34f, 9f, 12f)
+            reflectiveCurveTo(10.34f, 15f, 12f, 15f)
+            reflectiveCurveTo(15f, 13.66f, 15f, 12f)
+            reflectiveCurveTo(13.66f, 9f, 12f, 9f)
+            close()
+        }
+    }.build()
+}
+
+private val VisibilityOffVector: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "SyncVisibilityOff",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(12f, 7f)
+            curveTo(14.76f, 7f, 17f, 9.24f, 17f, 12f)
+            curveTo(17f, 12.65f, 16.87f, 13.26f, 16.64f, 13.83f)
+            lineTo(19.56f, 16.75f)
+            curveTo(21.07f, 15.49f, 22.26f, 13.86f, 22.99f, 12f)
+            curveTo(21.26f, 7.61f, 16.99f, 4.5f, 11.99f, 4.5f)
+            curveTo(10.59f, 4.5f, 9.25f, 4.75f, 8.01f, 5.2f)
+            lineTo(10.17f, 7.36f)
+            curveTo(10.74f, 7.13f, 11.35f, 7f, 12f, 7f)
+            close()
+            moveTo(2.71f, 3.16f)
+            curveTo(2.32f, 3.55f, 2.32f, 4.18f, 2.71f, 4.57f)
+            lineTo(4.68f, 6.54f)
+            curveTo(3.06f, 7.83f, 1.77f, 9.53f, 1f, 11.5f)
+            curveTo(2.73f, 15.89f, 7f, 19f, 12f, 19f)
+            curveTo(13.52f, 19f, 14.97f, 18.7f, 16.31f, 18.18f)
+            lineTo(19.03f, 20.9f)
+            curveTo(19.42f, 21.29f, 20.05f, 21.29f, 20.44f, 20.9f)
+            curveTo(20.83f, 20.51f, 20.83f, 19.88f, 20.44f, 19.49f)
+            lineTo(4.12f, 3.16f)
+            curveTo(3.73f, 2.77f, 3.1f, 2.77f, 2.71f, 3.16f)
+            close()
+            moveTo(7.53f, 9.8f)
+            lineTo(9.08f, 11.35f)
+            curveTo(9.03f, 11.56f, 9f, 11.78f, 9f, 12f)
+            curveTo(9f, 13.66f, 10.34f, 15f, 12f, 15f)
+            curveTo(12.22f, 15f, 12.44f, 14.97f, 12.65f, 14.92f)
+            lineTo(14.2f, 16.47f)
+            curveTo(13.53f, 16.8f, 12.79f, 17f, 12f, 17f)
+            curveTo(9.24f, 17f, 7f, 14.76f, 7f, 12f)
+            curveTo(7f, 11.21f, 7.2f, 10.47f, 7.53f, 9.8f)
+            close()
+        }
+    }.build()
 }

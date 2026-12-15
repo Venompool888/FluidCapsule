@@ -28,6 +28,6 @@ if [[ -z "${JAVA_HOME:-}" ]]; then
   fi
 fi
 
-./gradlew testDebugUnitTest lintDebug assembleRelease
+./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
 
 unset signing_password FLUID_CAPSULE_KEYSTORE_PASSWORD FLUID_CAPSULE_KEY_PASSWORD

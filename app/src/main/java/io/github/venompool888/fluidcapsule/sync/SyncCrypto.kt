@@ -13,6 +13,7 @@ import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
+import java.util.Arrays
 import java.util.Base64
 import java.util.Locale
 import javax.crypto.Cipher
@@ -39,6 +40,36 @@ object SyncCrypto {
             locale,
         )
 
+    fun openSession(): SyncEnvelope.Session = SyncEnvelope.Session(keyPair().private)
+
+    @Synchronized
+    fun deleteKeyPair() {
+        runCatching {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (store.containsAlias(KEY_ALIAS)) {
+                store.deleteEntry(KEY_ALIAS)
+            }
+        }
+    }
+
+    /**
+     * Short SHA-256 Safety Number (64-bit, 4 groups of 4 uppercase hex digits) for visually
+     * verifying peer E2EE identity keys across devices.
+     */
+    fun safetyNumber(publicKeyBase64: String): String {
+        val trimmed = publicKeyBase64.trim()
+        if (trimmed.isEmpty()) return ""
+        val keyBytes = runCatching { Base64.getDecoder().decode(trimmed) }
+            .getOrElse { trimmed.toByteArray(Charsets.UTF_8) }
+        val digest = MessageDigest.getInstance("SHA-256").digest(keyBytes)
+        return buildString(19) {
+            for (index in 0 until 8) {
+                if (index > 0 && index % 2 == 0) append(' ')
+                append("%02X".format(Locale.ROOT, digest[index]))
+            }
+        }
+    }
+
     @Synchronized
     private fun keyPair(): KeyPair {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -56,11 +87,62 @@ data class EnvelopeContext(val eventId: String, val deviceId: String, val regist
 
 /** Protocol math is independent of AndroidKeyStore so it can be checked on the JVM. */
 object SyncEnvelope {
+    private const val GCM_IV_BYTES = 12
+    private const val CONTENT_KEY_BYTES = 32
+
+    /**
+     * Caches per-sender ECDH shared secrets for the duration of a single pull session and
+     * zeroizes all cached secrets when closed.
+     */
+    class Session(private val privateKey: PrivateKey) : AutoCloseable {
+        private val sharedSecrets = HashMap<String, ByteArray>()
+        private var closed = false
+        internal var ecdhAgreementCount = 0
+            private set
+
+        fun decrypt(
+            context: EnvelopeContext,
+            envelope: JSONObject,
+            locale: Locale = Locale.ENGLISH,
+        ): JSONObject {
+            check(!closed) { "Decryption session is closed" }
+            return decryptWithProvider(context, envelope, locale) { senderKey ->
+                sharedSecrets.getOrPut(senderKey) {
+                    ecdhAgreementCount++
+                    computeSharedSecret(privateKey, senderKey)
+                }
+            }
+        }
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            sharedSecrets.values.forEach { secret -> Arrays.fill(secret, 0.toByte()) }
+            sharedSecrets.clear()
+        }
+    }
+
     fun decrypt(
         privateKey: PrivateKey,
         context: EnvelopeContext,
         envelope: JSONObject,
         locale: Locale = Locale.ENGLISH,
+    ): JSONObject {
+        var singleShotShared: ByteArray? = null
+        return try {
+            decryptWithProvider(context, envelope, locale) { senderKey ->
+                computeSharedSecret(privateKey, senderKey).also { singleShotShared = it }
+            }
+        } finally {
+            singleShotShared?.let { Arrays.fill(it, 0.toByte()) }
+        }
+    }
+
+    private fun decryptWithProvider(
+        context: EnvelopeContext,
+        envelope: JSONObject,
+        locale: Locale,
+        sharedSecretProvider: (String) -> ByteArray,
     ): JSONObject {
         val bucket = locale.appLocaleBucket()
         require(envelope.optInt("version") == 1 && envelope.optString("algorithm") == "ECDH-P256+A256GCM") {
@@ -81,41 +163,78 @@ object SyncEnvelope {
             )
         }
         val wrapped = envelope.getJSONObject("wrappedKeys").getJSONObject(context.deviceId)
-        val wrappingKey = wrappingKey(privateKey, senderKey, context)
-        val contentKey = decryptBytes(wrappingKey, wrapped.getString("iv"),
-            "${context.eventId}\n${context.deviceId}", wrapped.getString("ciphertext"))
-        require(contentKey.size == 32) {
-            when (bucket) {
-                AppLocaleBucket.ZH -> "内容密钥长度无效"
-                AppLocaleBucket.RU -> "Недопустимая длина ключа содержимого"
-                AppLocaleBucket.EN -> "Invalid content key length"
+        var wrappingKeyBytes: ByteArray? = null
+        var contentKey: ByteArray? = null
+        var plaintext: ByteArray? = null
+        return try {
+            val shared = sharedSecretProvider(senderKey)
+            wrappingKeyBytes = deriveWrappingKeyBytes(shared, context)
+            val wrappingKey = SecretKeySpec(wrappingKeyBytes, "AES")
+            contentKey = decryptBytes(
+                key = wrappingKey,
+                iv = wrapped.getString("iv"),
+                aad = "${context.eventId}\n${context.deviceId}",
+                ciphertext = wrapped.getString("ciphertext"),
+                bucket = bucket,
+            )
+            require(contentKey.size == CONTENT_KEY_BYTES) {
+                when (bucket) {
+                    AppLocaleBucket.ZH -> "内容密钥长度无效"
+                    AppLocaleBucket.RU -> "Недопустимая длина ключа содержимого"
+                    AppLocaleBucket.EN -> "Invalid content key length"
+                }
             }
+            plaintext = decryptBytes(
+                key = SecretKeySpec(contentKey, "AES"),
+                iv = envelope.getString("payloadIv"),
+                aad = context.eventId,
+                ciphertext = envelope.getString("ciphertext"),
+                bucket = bucket,
+            )
+            JSONObject(String(plaintext, Charsets.UTF_8))
+        } finally {
+            wrappingKeyBytes?.let { Arrays.fill(it, 0.toByte()) }
+            contentKey?.let { Arrays.fill(it, 0.toByte()) }
+            plaintext?.let { Arrays.fill(it, 0.toByte()) }
         }
-        val plaintext = decryptBytes(SecretKeySpec(contentKey, "AES"), envelope.getString("payloadIv"),
-            context.eventId, envelope.getString("ciphertext"))
-        return JSONObject(String(plaintext, Charsets.UTF_8))
     }
 
-    private fun wrappingKey(privateKey: PrivateKey, senderKey: String, context: EnvelopeContext): SecretKeySpec {
+    private fun computeSharedSecret(privateKey: PrivateKey, senderKey: String): ByteArray {
         val publicKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(decode(senderKey)))
-        val shared = KeyAgreement.getInstance("ECDH").apply {
+        return KeyAgreement.getInstance("ECDH").apply {
             init(privateKey)
             doPhase(publicKey, true)
         }.generateSecret()
-        val digest = MessageDigest.getInstance("SHA-256").apply {
+    }
+
+    private fun deriveWrappingKeyBytes(shared: ByteArray, context: EnvelopeContext): ByteArray =
+        MessageDigest.getInstance("SHA-256").apply {
             update("capsule-wrap-v1\n".toByteArray(Charsets.UTF_8))
             update(shared)
             update("\n${context.eventId}\n${context.deviceId}".toByteArray(Charsets.UTF_8))
-        }
-        return SecretKeySpec(digest.digest(), "AES")
-    }
+        }.digest()
 
-    private fun decryptBytes(key: SecretKeySpec, iv: String, aad: String, ciphertext: String): ByteArray =
-        Cipher.getInstance("AES/GCM/NoPadding").run {
-            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, decode(iv)))
+    private fun decryptBytes(
+        key: SecretKeySpec,
+        iv: String,
+        aad: String,
+        ciphertext: String,
+        bucket: AppLocaleBucket,
+    ): ByteArray {
+        val ivBytes = decode(iv)
+        require(ivBytes.size == GCM_IV_BYTES) {
+            when (bucket) {
+                AppLocaleBucket.ZH -> "加密随机数长度无效"
+                AppLocaleBucket.RU -> "Недопустимая длина вектора инициализации"
+                AppLocaleBucket.EN -> "Invalid encryption IV length"
+            }
+        }
+        return Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, ivBytes))
             updateAAD(aad.toByteArray(Charsets.UTF_8))
             doFinal(decode(ciphertext))
         }
+    }
 
     private fun decode(encoded: String): ByteArray = Base64.getDecoder().decode(encoded)
 }
