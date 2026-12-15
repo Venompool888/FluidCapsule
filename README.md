@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1">
-    <img src="docs/assets/hero-banner.svg" alt="FluidCapsule v1.7.1 Showcase Banner" width="100%">
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.8.0">
+    <img src="docs/assets/hero-banner.svg" alt="FluidCapsule v1.8.0 Showcase Banner" width="100%">
   </a>
 </p>
 
@@ -19,22 +19,22 @@
 
 <p align="center">
   <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Android-16%2B%20%7C%20API%2036%2B-2952FF?style=for-the-badge&logo=android&logoColor=white" alt="Android 16+"></a>
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1"><img src="https://img.shields.io/badge/Release-v1.7.1-0A9188?style=for-the-badge" alt="v1.7.1"></a>
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.8.0"><img src="https://img.shields.io/badge/Release-v1.8.0-0A9188?style=for-the-badge" alt="v1.8.0"></a>
   <a href="#trilingual"><img src="https://img.shields.io/badge/Languages-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20RU-5B4CFF?style=for-the-badge" alt="EN | 中文 | RU"></a>
   <a href="https://github.com/Venompool888/FluidCapsule/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Venompool888/FluidCapsule/.github/workflows/android.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Unit%20Tests-230%20Passing%20(40%20Suites)-14B8A6?style=for-the-badge" alt="230 Unit Tests Passing">
+  <img src="https://img.shields.io/badge/Unit%20Tests-378%20Passing%20(60%20Suites)-14B8A6?style=for-the-badge" alt="378 Unit Tests Passing">
   <a href="https://github.com/Venompool888/FluidCapsule/releases"><img src="https://img.shields.io/github/downloads/Venompool888/FluidCapsule/total?style=for-the-badge&color=2952FF" alt="Downloads"></a>
   <a href="docs/PRIVACY.md"><img src="https://img.shields.io/badge/Privacy-Local%20First-FF7849?style=for-the-badge" alt="Local First"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Venompool888/FluidCapsule?style=for-the-badge&color=0A9188" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1">Download APK (v1.7.1)</a> ·
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.8.0">Download APK (v1.8.0)</a> ·
   <a href="#gallery">Live Screenshots</a> ·
   <a href="#trilingual">Trilingual UI</a> ·
   <a href="#platforms">One UI 9 / ColorOS / Pixel</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="docs/releases/1.7.1.md">Changelog</a>
+  <a href="docs/releases/1.8.0.md">Changelog</a>
 </p>
 
 ---
@@ -231,7 +231,7 @@ FluidCapsule targets `minSdk = 36` (**Android 16+**) using public OS Promoted / 
 | :--- | :--- | :--- | :--- |
 | **Samsung One UI** | `SM-S948B` | Android 17 / API 37 · One UI 9.0 (`90000`, Now Bar &amp; Live Updates verified on `v1.7.0+`) | [Samsung One UI Guide](docs/SAMSUNG.md) |
 | **OPPO / ColorOS** | `CPH2797` | Android 16 / API 36 (`CPH2797_16.0.9.400(EX01)`) | [ColorOS Guide](docs/COLOROS.md) |
-| **Google Pixel** | `Pixel 11 Pro XL` | Android 17 / API 37 (Pixel Minimal skin verified on `v1.7.1`) | [Pixel Guide](docs/PIXEL.md) |
+| **Google Pixel** | `Pixel 11 Pro XL` | Android 17 / API 37 (Pixel Minimal skin &amp; `v1.8.0` QA verified) | [Pixel Guide](docs/PIXEL.md) |
 
 > [!NOTE]
 > Grant **Notification Access**, **Post Notifications**, and OEM **Live Notifications / Promoted Updates** permission in system settings. On Android 15+, grant restricted `RECEIVE_SENSITIVE_NOTIFICATIONS` via the built-in **Shizuku 1-tap helper (no PC)** or the **1-click ADB command** inside **Settings → Permissions &amp; Keep-Alive**. See [docs/SAMSUNG.md](docs/SAMSUNG.md) for details.
@@ -281,7 +281,7 @@ Based on an observed OPPO snapshot recorded on `2026-08-11` (`758` rows = `663,5
 <details>
 <summary><strong>1. Quick Initial Setup (Includes Samsung Android 15+ Sensitive OTP Permission)</strong></summary>
 
-1. Install `app-release.apk` from [GitHub Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1) and open **FluidCapsule**.
+1. Install `app-release.apk` from [GitHub Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.8.0) and open **FluidCapsule**.
 2. Grant **Notification Access** and **Post Notifications** on the Overview onboarding card.
 3. On Android 15+, if OS redacts 2FA notification bodies, open **Settings → Permissions &amp; Keep-Alive → Restricted Sensitive Notifications** and apply either **Shizuku 1-Tap Grant (on-device)** or copy the **3-line ADB command** (also available via `./scripts/fluid-capsule-cli.sh system sensitive-notifications true`).
 4. Enable OEM **Live Notifications / Promoted Notifications** for FluidCapsule (see [docs/SAMSUNG.md](docs/SAMSUNG.md) / [docs/COLOROS.md](docs/COLOROS.md) / [docs/PIXEL.md](docs/PIXEL.md)).
@@ -325,18 +325,18 @@ Full reference: [docs/CLI.md](docs/CLI.md).
 # Output: app/build/outputs/apk/release/app-release.apk
 ```
 
-**In-Place Upgrade**: Download the official signed APK and `SHA256SUMS.txt` from [Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1), verify checksums, and upgrade directly (`adb install -r` or package installer) **without uninstalling** to preserve your whitelist, per-app rules, history database, permissions, and Cloud SMS Sync pairing. *(Debug and Release APKs use different signing certificates and cannot overwrite each other.)*
+**In-Place Upgrade**: Download the official signed APK and `SHA256SUMS.txt` from [Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.8.0), verify checksums, and upgrade directly (`adb install -r` or package installer) **without uninstalling** to preserve your whitelist, per-app rules, history database, permissions, and Cloud SMS Sync pairing. *(Debug and Release APKs use different signing certificates and cannot overwrite each other.)*
 
 </details>
 
 <details>
-<summary><strong>4. Limitations &amp; v1.7.1 Quality Gate</strong></summary>
+<summary><strong>4. Limitations &amp; v1.8.0 Quality Gate</strong></summary>
 
 - **Reply Scope**: Inline direct replies only activate when the source notification exposes a valid Android `RemoteInput` action; FluidCapsule never spoofs private app messaging APIs.
 - **Interaction Details**: Smart reply chips send immediately; manual inline replies require tapping send. Optional Accessibility service is strictly scoped for explicit keep-alive and status-bar cutout overlay placement — it never scrapes screen content.
-- **v1.7.1 Verification**:
-  - **230 JVM unit tests across 40 suites** passing (`0` failures, `0` skipped) + **0 Android Lint errors** (with strict `SetTextI18n` re-enabled).
-  - **Real-Device Verified**: Samsung `SM-S948B` (Android 17 / One UI 9) and Google `Pixel 11 Pro XL` (Android 17) in-place upgrades, device-adaptive capsule skins (`Pixel Minimal` / `Samsung Glow`), EN/ZH/RU + `Auto` language switching, Promoted Live Updates, 120Hz cutout OTP &amp; Download islands, and Cloud SMS Sync; backed by OPPO `CPH2797` instrumentation coverage.
+- **v1.8.0 Verification**:
+  - **378 JVM unit tests across 60 suites** passing (`0` failures, `0` skipped) + **0 Android Lint errors** (with strict `SetTextI18n` re-enabled).
+  - **Real-Device Verified**: Samsung `SM-S948B` (Android 17 / One UI 9) and Google `Pixel 11 Pro XL` (Android 17) lossless in-place upgrades, 93% APK slimming (~3.6 MB Release APK), unified single-slot overlay host &amp; lockscreen/AOD teardown, E2EE TOFU Cloud SMS Sync, SQLite v6 FTS5 history &amp; encrypted backups, EN/ZH/RU + `Auto` language switching, and Promoted Live Updates; backed by OPPO `CPH2797` instrumentation coverage.
   - **GitHub Actions CI**: Runs unit tests, Debug APK assembly, and Lint on every push/PR to `main`.
 
 </details>
