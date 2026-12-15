@@ -1,0 +1,10 @@
+流体胶囊（FluidCapsule）是一款本地隐私优先的 Android 16+（API 36+）通知胶囊引擎，可将短信/应用验证码、验证链接、实时下载进度及可信消息浓缩为一眼可读的系统实况通知（Live Updates）与挖孔灵动岛 —— 零统计、零广告、3.56 MB 轻量体积，基于 MIT 协议开源。
+
+核心特性：
+- 原生 Android 16+ 实况通知：完全基于公开的 PROMOTED_ONGOING 与 Notification.ProgressStyle 接口，适配三星 One UI Now Bar、OPPO ColorOS 流体云与 Google Pixel Live Updates。
+- 挖孔屏灵动岛胶囊：紧贴前置摄像头挖孔展示验证码与下载进度；支持一键复制、剪贴板敏感内容掩码，以及点击进度环即时切换百分比（%）与已下载大小（MB/GB）。
+- 本地优先与锁屏防护：所有通知解析均在设备本地按白名单运行；息屏、AOD、Dream 或锁屏时第一时间撤下验证码灵动岛，杜绝锁屏泄露。
+- 可选 Shizuku 快捷授权：免 Root 辅助完成权限配置，并内置三星/Pixel/OPPO 侧载受限设置分步引导。
+- 本地 SQLite FTS5 历史与加密备份：默认关闭的历史归档支持 FTS5 全文搜索、SQLite 安全擦除（secure_delete），以及历史记录与设置/白名单/规则的 AEAD 加密备份（支持合并或覆盖导入）。
+- 可选 CapsuleSMS 端到端加密短信同步：支持 TOFU 对端公钥固定与可核验安全码，安全接收跨设备短信胶囊。
+- 中/英/俄三语支持：完整三语界面、应用内语言切换及多语言验证码与下载解析。

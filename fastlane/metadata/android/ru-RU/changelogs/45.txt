@@ -1,0 +1,7 @@
+v1.8.0 — Безопасность, надёжность и сжатие APK на 93%:
+- Размер Release APK уменьшен с ~50 МБ до 3,56 МБ (R8, удаление ресурсов, нативный JCA Ed25519).
+- Мгновенное скрытие OTP на экране блокировки, в AOD и Dream.
+- В E2EE-синхронизацию CapsuleSMS добавлены TOFU-ключи и Safety Numbers.
+- Единый CapsuleOverlayHost устраняет наложения и лишний расход 120 Гц.
+- SQLite v6 FTS5 поиск, secure_delete и AEAD-бэкапы истории и настроек.
+- ReplyActivity на Compose M3 и полировка EN/ZH/RU.

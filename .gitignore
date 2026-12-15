@@ -16,6 +16,9 @@ app/build/
 runs/
 .stitch/
 
+# Local raw demo footage and screen recordings
+media/
+
 # Signing material and packaged binaries must never enter source control
 *.apk
 *.aab

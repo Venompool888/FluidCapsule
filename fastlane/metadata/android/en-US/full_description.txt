@@ -1,0 +1,10 @@
+FluidCapsule is a local-first Android 16+ (API 36+) notification capsule engine that distills verification codes, sign-in links, live downloads, and trusted messages into glanceable system Live Updates and camera-cutout Dynamic Island pills — with zero analytics, zero ads, and a tiny 3.56 MB MIT open-source footprint.
+
+Key Features:
+- Native Android 16+ Live Updates: Built on public PROMOTED_ONGOING and Notification.ProgressStyle APIs for Samsung One UI Now Bar, OPPO ColorOS Fluid Cloud, and Google Pixel Live Updates.
+- Camera-Cutout Dynamic Island: Anchors OTP codes and active downloads cleanly around the punch-hole camera with one-tap copy, clipboard preview masking, and tap-to-toggle progress rings (% / MB).
+- Privacy-First & Lockscreen Safe: All notification parsing runs strictly on-device on an explicit app whitelist. OTP overlays tear down immediately on screen-off, AOD, Dream, or lockscreen transitions.
+- Optional Shizuku Integration: Streamlines one-tap setup and permission grants without root or fragile hacks.
+- Local SQLite FTS5 History & Encrypted Backups: Opt-in notification archive with fast full-text search, SQLite secure_delete erasure, and AEAD-encrypted history and settings/rules backup (MERGE or REPLACE).
+- Optional E2EE CapsuleSMS Sync: Receive end-to-end encrypted SMS capsules from companion app CapsuleSMS with TOFU peer key pinning and verifiable Safety Numbers.
+- Trilingual UI & Parser: Full English, Simplified Chinese, and Russian interface and OTP/download parsing with per-app language switching.

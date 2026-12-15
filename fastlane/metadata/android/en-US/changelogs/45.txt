@@ -1,0 +1,7 @@
+v1.8.0 — Security, Reliability & 93% APK Slimming:
+- Shrunk Release APK from ~50 MB to 3.56 MB (R8, resource shrinking, native JCA Ed25519).
+- Immediate OTP teardown on screen-off, AOD, Dream, and lockscreen.
+- E2EE CapsuleSMS sync adds TOFU key pinning & Safety Numbers.
+- Unified CapsuleOverlayHost fixes collisions and 120Hz idle drain.
+- SQLite v6 FTS5 search, secure_delete, and AEAD-encrypted history/settings backups.
+- Compose M3 ReplyActivity & EN/ZH/RU polish.
