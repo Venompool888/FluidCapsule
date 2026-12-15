@@ -1,7 +1,7 @@
 package io.github.venompool888.fluidcapsule.rules
 
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -19,6 +19,19 @@ class RuleHttpClientTest {
     @Test fun rejectsOversizePack() {
         val fake = FakeConnection(200, ByteArray(65_537))
         assertThrows(IllegalArgumentException::class.java) { RuleHttpClient { fake }.fetchPack(2) }
+    }
+
+    @Test fun classifies429And5xxAsRetryableIoExceptions() {
+        for (status in listOf(429, 500, 502, 503, 504)) {
+            val error = assertThrows("HTTP $status", RuleHttpRetryableException::class.java) {
+                RuleHttpClient { FakeConnection(status, ByteArray(0)) }.fetchManifest()
+            }
+            assertEquals(status, error.statusCode)
+        }
+        // Non-retryable 404 remains IllegalArgumentException (not retryable offline).
+        assertThrows(IllegalArgumentException::class.java) {
+            RuleHttpClient { FakeConnection(404, ByteArray(0)) }.fetchManifest()
+        }
     }
 
     private class FakeConnection(private val status: Int, private val bytes: ByteArray) : HttpURLConnection(URL("https://example.test")) {

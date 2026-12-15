@@ -20,6 +20,9 @@ data class SyncDevice(val id: String, val name: String, val platform: String, va
     /** Whether this device can send SMS here; receive-only devices are dropped from routes by the server. */
     val canSend: Boolean get() = platform != RECEIVE_ONLY_PLATFORM
 
+    /** Short SHA-256 Safety Number derived from this device's E2EE identity public key. */
+    val safetyNumber: String get() = SyncCrypto.safetyNumber(publicKey)
+
     /** A readable platform, e.g. "Capsule SMS · Android 17" for Capsule SMS's "android-17". */
     val platformLabel: String
         get() = platformLabel(Locale.ENGLISH)
@@ -42,8 +45,10 @@ data class SyncDevice(val id: String, val name: String, val platform: String, va
         }
     }
 }
+
 data class SyncDeviceState(val currentDeviceId: String, val account: String, val devices: List<SyncDevice>, val receiveFrom: Set<String>)
 data class SyncCredentials(val server: String, val code: String = "", val username: String = "", val password: String = "")
+internal data class PullOutcome(val published: Int, val unacknowledged: Int)
 
 internal fun <T> runSyncAttempt(
     recordError: (String?) -> Unit, clearErrorOnSuccess: Boolean = true, work: ((String) -> Unit) -> T,
@@ -91,7 +96,18 @@ internal fun decryptFailureReason(
 internal fun skipReporter(recordSkipped: (String) -> Unit, reportMessageError: (String) -> Unit): (String) -> Unit =
     { message -> recordSkipped(message); reportMessageError(message) }
 
+internal sealed interface MessageDecryptOutcome {
+    data class Decrypted(val source: SyncDevice, val payload: JSONObject) : MessageDecryptOutcome
+    /** Message was malformed/corrupt from an authorized, TOFU-verified peer; safe to skip & ack. */
+    data object PoisonedAck : MessageDecryptOutcome
+    /** Missing source, unauthorized route, or TOFU key mismatch; must NOT be acked or marked processed. */
+    data object HoldUnacked : MessageDecryptOutcome
+}
+
 object SyncEngine {
+    private const val PAGE_SIZE = 100
+    private const val MAX_PULL_PAGES = 50
+
     // UI, CLI and service pulls share one queue; the blocking long-poll has its own service thread.
     val executor = Executors.newSingleThreadExecutor()
 
@@ -150,11 +166,36 @@ object SyncEngine {
         val locale = context.activeLocale()
         return runSyncAttempt(config::recordError, clearErrorOnSuccess = false) {
             val api = connectedApi(context, config)
-            val receiveFrom = updateReceiveFrom(fetchDeviceState(config, api, locale))
-            val json = api.put("/api/v1/sync-routes", JSONObject()
-                .put("pushTo", JSONArray()).put("receiveFrom", JSONArray(receiveFrom.toList())))
-            cacheDeviceState(config, json, locale).also { SyncRealtimeService.update(context) }
+            val latest = fetchDeviceState(config, api, locale)
+            val receiveFrom = updateReceiveFrom(latest)
+            val json = api.put(
+                "/api/v1/sync-routes",
+                JSONObject()
+                    .put("pushTo", JSONArray())
+                    .put("receiveFrom", JSONArray(receiveFrom.toList())),
+            )
+            val updated = cacheDeviceState(config, json, locale)
+            // Pin TOFU keys on first explicit route enable without overwriting existing pins.
+            val devicesById = updated.devices.associateBy { it.id }
+            for (peerId in updated.receiveFrom) {
+                val device = devicesById[peerId]
+                if (device != null && device.canSend && device.publicKey.isNotBlank() && config.pinnedKey(peerId) == null) {
+                    config.pinKey(peerId, device.publicKey)
+                }
+            }
+            SyncRealtimeService.update(context)
+            updated
         }
+    }
+
+    /**
+     * Explicitly trusts a peer's new public key after the user verifies its Safety Number,
+     * clearing any prior key-mismatch alert.
+     */
+    fun trustPeerKey(context: Context, deviceId: String, publicKey: String) {
+        val config = SyncConfig(context)
+        config.pinKey(deviceId, publicKey)
+        config.clearLastError()
     }
 
     private fun fetchDeviceState(
@@ -180,14 +221,24 @@ object SyncEngine {
         return state
     }
 
-    fun pull(context: Context): Int {
+    fun pull(context: Context): Int = pullWithOutcome(context).published
+
+    internal fun pullWithOutcome(context: Context): PullOutcome {
         val config = SyncConfig(context)
         val locale = context.activeLocale()
         return try {
             runSyncAttempt(config::recordError) { reportMessageError ->
-                pullMessages(context, config, connectedApi(context, config), locale,
-                    skipReporter({ config.recordSkipped(it) }, reportMessageError))
-            }.also { Log.d(SYNC_LOG_TAG, "pull success published=$it") }
+                pullMessages(
+                    context = context,
+                    config = config,
+                    api = connectedApi(context, config),
+                    locale = locale,
+                    reportMessageError = reportMessageError,
+                    reportSkipped = skipReporter({ config.recordSkipped(it) }, reportMessageError),
+                )
+            }.also { outcome ->
+                Log.d(SYNC_LOG_TAG, "pull success published=${outcome.published} unacked=${outcome.unacknowledged}")
+            }
         } catch (error: Exception) {
             Log.w(SYNC_LOG_TAG, "pull failure type=${error.javaClass.simpleName}")
             SyncRealtimeService.onPullFailure()
@@ -201,105 +252,243 @@ object SyncEngine {
         api: SyncApi,
         locale: Locale,
         reportMessageError: (String) -> Unit,
-    ): Int {
-        val bucket = locale.appLocaleBucket()
+        reportSkipped: (String) -> Unit,
+    ): PullOutcome {
         val state = fetchDeviceState(config, api, locale)
-        val messages = api.get("/api/v1/messages?after=0").optJSONArray("messages") ?: return 0
-        val sources = state.devices.associateBy { it.id }
         val processed = config.processedIds()
-        var published = 0
-        for (index in 0 until messages.length()) {
-            val message = messages.getJSONObject(index)
-            val deliveryId = message.getLong("deliveryId")
-            val eventId = message.getString("eventId")
-            if (eventId !in processed) {
-                val payload = decryptMessage(config, sources, message, locale, reportMessageError)
-                if (payload != null) {
-                    val source = sources.getValue(message.getString("sourceDeviceId"))
-                    try {
-                        if (SyncedSmsPublisher.publish(context, eventId, source.name, payload)) published++
-                    } catch (error: JSONException) {
-                        // org.json error messages quote the input, which is SMS text.
-                        reportMessageError(
-                            when (bucket) {
-                                AppLocaleBucket.ZH -> "消息 $eventId 内容无效：格式错误"
-                                AppLocaleBucket.RU -> "Сообщение $eventId повреждено: неверный формат"
-                                AppLocaleBucket.EN -> "Message $eventId invalid: malformed JSON"
-                            },
-                        )
-                    } catch (error: IllegalArgumentException) {
-                        reportMessageError(
-                            when (bucket) {
-                                AppLocaleBucket.ZH -> "消息 $eventId 内容无效：${error.message}"
-                                AppLocaleBucket.RU -> "Сообщение $eventId некорректно: ${error.message}"
-                                AppLocaleBucket.EN -> "Message $eventId invalid: ${error.message}"
-                            },
-                        )
-                    }
-                }
-                config.rememberProcessed(processed, eventId)
-            }
-            acknowledge(api, deliveryId)
+        return SyncCrypto.openSession().use { session ->
+            processPullPages(
+                state = state,
+                currentDeviceId = config.deviceId,
+                pinStore = config,
+                processed = processed,
+                locale = locale,
+                fetchPage = { after -> api.get("/api/v1/messages?after=$after") },
+                decryptEnvelope = { eventId, deviceId, pinnedSourceKey, envelope ->
+                    session.decrypt(EnvelopeContext(eventId, deviceId, pinnedSourceKey), envelope, locale)
+                },
+                publishPayload = { eventId, source, payload ->
+                    SyncedSmsPublisher.publish(context, eventId, source.name, payload)
+                },
+                persistProcessedBatch = { ids, newlyProcessed ->
+                    config.rememberProcessedBatch(ids, newlyProcessed)
+                },
+                acknowledgeBatch = { deliveryIds ->
+                    api.acknowledgeDeliveries(deliveryIds)
+                },
+                reportMessageError = reportMessageError,
+                reportSkipped = reportSkipped,
+            )
         }
-        return published
     }
 
-    private fun decryptMessage(
-        config: SyncConfig,
+    /**
+     * Pure-JVM testable pull pagination, route authorization, TOFU verification, decryption,
+     * deduplication, and batch acknowledgement pipeline.
+     */
+    internal fun processPullPages(
+        state: SyncDeviceState,
+        currentDeviceId: String,
+        pinStore: PeerKeyPinStore,
+        processed: LinkedHashSet<String>,
+        locale: Locale,
+        fetchPage: (after: Long) -> JSONObject,
+        decryptEnvelope: (eventId: String, deviceId: String, pinnedSourceKey: String, envelope: JSONObject) -> JSONObject,
+        publishPayload: (eventId: String, source: SyncDevice, payload: JSONObject) -> Boolean,
+        persistProcessedBatch: (LinkedHashSet<String>, List<String>) -> Unit,
+        acknowledgeBatch: (List<Long>) -> Unit,
+        reportMessageError: (String) -> Unit,
+        reportSkipped: (String) -> Unit,
+    ): PullOutcome {
+        val bucket = locale.appLocaleBucket()
+        val sources = state.devices.associateBy { it.id }
+        var published = 0
+        var unacknowledged = 0
+        var after = 0L
+
+        for (pageIndex in 0 until MAX_PULL_PAGES) {
+            val page = fetchPage(after)
+            val messages = page.optJSONArray("messages") ?: break
+            if (messages.length() == 0) break
+
+            var maxDeliveryIdInPage = after
+            val newlyProcessed = mutableListOf<String>()
+            val toAck = mutableListOf<Long>()
+
+            for (index in 0 until messages.length()) {
+                val message = messages.getJSONObject(index)
+                val deliveryId = message.getLong("deliveryId")
+                if (deliveryId > maxDeliveryIdInPage) maxDeliveryIdInPage = deliveryId
+                val eventId = message.getString("eventId")
+
+                if (eventId in processed) {
+                    toAck.add(deliveryId)
+                    continue
+                }
+
+                when (val outcome = authorizeAndDecryptMessage(
+                    state = state,
+                    sources = sources,
+                    currentDeviceId = currentDeviceId,
+                    pinStore = pinStore,
+                    message = message,
+                    locale = locale,
+                    decryptEnvelope = decryptEnvelope,
+                    reportMessageError = reportMessageError,
+                    reportSkipped = reportSkipped,
+                )) {
+                    is MessageDecryptOutcome.Decrypted -> {
+                        try {
+                            if (publishPayload(eventId, outcome.source, outcome.payload)) published++
+                        } catch (error: JSONException) {
+                            // org.json error messages quote the input, which is SMS text.
+                            reportSkipped(
+                                when (bucket) {
+                                    AppLocaleBucket.ZH -> "消息 $eventId 内容无效：格式错误"
+                                    AppLocaleBucket.RU -> "Сообщение $eventId повреждено: неверный формат"
+                                    AppLocaleBucket.EN -> "Message $eventId invalid: malformed JSON"
+                                },
+                            )
+                        } catch (error: IllegalArgumentException) {
+                            reportSkipped(
+                                when (bucket) {
+                                    AppLocaleBucket.ZH -> "消息 $eventId 内容无效：${error.message}"
+                                    AppLocaleBucket.RU -> "Сообщение $eventId некорректно: ${error.message}"
+                                    AppLocaleBucket.EN -> "Message $eventId invalid: ${error.message}"
+                                },
+                            )
+                        }
+                        newlyProcessed.add(eventId)
+                        toAck.add(deliveryId)
+                    }
+                    MessageDecryptOutcome.PoisonedAck -> {
+                        newlyProcessed.add(eventId)
+                        toAck.add(deliveryId)
+                    }
+                    MessageDecryptOutcome.HoldUnacked -> {
+                        // Do NOT mark processed and do NOT auto-ack missing-source, unauthorized,
+                        // or TOFU key-mismatch messages.
+                        unacknowledged++
+                    }
+                }
+            }
+
+            if (newlyProcessed.isNotEmpty()) {
+                persistProcessedBatch(processed, newlyProcessed)
+            }
+            if (toAck.isNotEmpty()) {
+                acknowledgeBatch(toAck)
+            }
+
+            val nextCursor = page.optLong("nextCursor", maxDeliveryIdInPage).coerceAtLeast(maxDeliveryIdInPage)
+            if (nextCursor <= after || messages.length() < PAGE_SIZE) break
+            after = nextCursor
+        }
+        return PullOutcome(published = published, unacknowledged = unacknowledged)
+    }
+
+    private fun authorizeAndDecryptMessage(
+        state: SyncDeviceState,
         sources: Map<String, SyncDevice>,
+        currentDeviceId: String,
+        pinStore: PeerKeyPinStore,
         message: JSONObject,
         locale: Locale,
+        decryptEnvelope: (eventId: String, deviceId: String, pinnedSourceKey: String, envelope: JSONObject) -> JSONObject,
         reportMessageError: (String) -> Unit,
-    ): JSONObject? {
+        reportSkipped: (String) -> Unit,
+    ): MessageDecryptOutcome {
         val bucket = locale.appLocaleBucket()
-        return try {
-            val source = sources[message.getString("sourceDeviceId")]
-            if (source == null || source.publicKey.isBlank()) {
-                throw SecurityException(
-                    when (bucket) {
-                        AppLocaleBucket.ZH -> "找不到发送设备的公钥"
-                        AppLocaleBucket.RU -> "Открытый ключ отправителя не найден"
-                        AppLocaleBucket.EN -> "Sender device public key not found"
-                    },
-                )
-            }
-            SyncCrypto.decrypt(
-                message.getString("eventId"),
-                config.deviceId,
-                source.publicKey,
-                message.getJSONObject("envelope"),
-                locale,
+        val eventId = message.optString("eventId")
+        val sourceDeviceId = message.optString("sourceDeviceId")
+        val source = sources[sourceDeviceId]
+
+        if (source == null || source.publicKey.isBlank()) {
+            reportMessageError(
+                when (bucket) {
+                    AppLocaleBucket.ZH -> "消息 $eventId 暂未解密：找不到发送设备的公钥"
+                    AppLocaleBucket.RU -> "Сообщение $eventId не расшифровано: открытый ключ отправителя не найден"
+                    AppLocaleBucket.EN -> "Held $eventId: sender device public key not found"
+                },
             )
+            return MessageDecryptOutcome.HoldUnacked
+        }
+
+        if (sourceDeviceId !in state.receiveFrom || !source.canSend) {
+            reportMessageError(
+                when (bucket) {
+                    AppLocaleBucket.ZH -> "已拒绝来自未授权设备「${source.name}」的消息 $eventId"
+                    AppLocaleBucket.RU -> "Отклонено сообщение $eventId от неавторизованного устройства «${source.name}»"
+                    AppLocaleBucket.EN -> "Rejected message $eventId from unauthorized device ${source.name}"
+                },
+            )
+            return MessageDecryptOutcome.HoldUnacked
+        }
+
+        val pinnedKey = try {
+            PeerKeyTofu.verifyOrPin(
+                store = pinStore,
+                deviceId = source.id,
+                deviceName = source.name,
+                currentPublicKey = source.publicKey,
+                locale = locale,
+            )
+        } catch (error: PeerKeyMismatchException) {
+            reportMessageError(error.message ?: error.javaClass.simpleName)
+            return MessageDecryptOutcome.HoldUnacked
+        } catch (error: SecurityException) {
+            reportMessageError(error.message ?: error.javaClass.simpleName)
+            return MessageDecryptOutcome.HoldUnacked
+        }
+
+        return try {
+            val payload = decryptEnvelope(
+                eventId,
+                currentDeviceId,
+                pinnedKey,
+                message.getJSONObject("envelope"),
+            )
+            MessageDecryptOutcome.Decrypted(source, payload)
         } catch (error: Exception) {
             // A local keystore hiccup is retried; it says nothing about the envelope.
             if (isTransientDecryptFailure(error)) throw error
-            // A poisoned envelope must not block the queue. Keep its diagnostic after acknowledging it.
+            // A sender-key mismatch between envelope header and pinned key must NOT be auto-acked.
+            if (error is SecurityException) {
+                reportMessageError(
+                    when (bucket) {
+                        AppLocaleBucket.ZH -> "安全警告：消息 $eventId 的发送方公钥校验失败（${decryptFailureReason(error, locale)}）"
+                        AppLocaleBucket.RU -> "Предупреждение безопасности: проверка ключа отправителя для $eventId не пройдена (${decryptFailureReason(error, locale)})"
+                        AppLocaleBucket.EN -> "Security alert: sender key verification failed for $eventId (${decryptFailureReason(error, locale)})"
+                    },
+                )
+                return MessageDecryptOutcome.HoldUnacked
+            }
+            // A poisoned envelope from a verified sender must not block the queue.
             val reason = decryptFailureReason(error, locale)
-            val eventId = message.optString("eventId")
-            reportMessageError(
+            reportSkipped(
                 when (bucket) {
                     AppLocaleBucket.ZH -> "消息 $eventId 解密失败：$reason"
                     AppLocaleBucket.RU -> "Не удалось расшифровать $eventId: $reason"
                     AppLocaleBucket.EN -> "Failed to decrypt $eventId: $reason"
                 },
             )
-            null
-        }
-    }
-
-    private fun acknowledge(api: SyncApi, deliveryId: Long) {
-        try {
-            api.post("/api/v1/messages/$deliveryId/ack", JSONObject())
-        } catch (error: SyncApi.ApiException) {
-            // The previous ack may have reached the server even if its response was lost.
-            if (error.status != 404) throw error
+            MessageDecryptOutcome.PoisonedAck
         }
     }
 
     fun disconnect(context: Context) {
         val config = SyncConfig(context)
         runSyncAttempt(config::recordError) {
+            if (config.hasStoredConnection) {
+                runCatching {
+                    val api = SyncApi.forConfig(context, config)
+                    api.post("/api/v1/devices/self/revoke", JSONObject())
+                }.onFailure { error ->
+                    Log.w(SYNC_LOG_TAG, "best-effort self revoke failed type=${error.javaClass.simpleName}")
+                }
+            }
             config.clear()
+            SyncCrypto.deleteKeyPair()
             context.stopService(Intent(context, SyncRealtimeService::class.java))
         }
     }
@@ -307,7 +496,9 @@ object SyncEngine {
     fun status(context: Context): JSONObject {
         val config = SyncConfig(context)
         val locale = context.activeLocale()
-        val state = config.cachedState.takeIf { it.isNotBlank() }?.let { parseState(JSONObject(it), locale) }
+        val state = config.cachedState.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { parseState(JSONObject(raw), locale) }.getOrNull()
+        }
         val receiveFrom = state?.receiveFrom ?: config.receiveFrom
         val names = receiveFrom.map { id -> state?.devices?.find { it.id == id }?.name ?: id }
         val connected = config.isConnected
@@ -326,11 +517,22 @@ object SyncEngine {
         }
         val devices = json.getJSONArray("devices")
         val receiveFrom = json.optJSONArray("receiveFrom") ?: JSONArray()
-        return SyncDeviceState(json.getString("currentDeviceId"), json.optString("account"),
-            (0 until devices.length()).map { index -> devices.getJSONObject(index).let {
-                SyncDevice(it.getString("id"), it.optString("name", unnamed), it.optString("platform"),
-                    it.optString("publicKey"), it.optLong("lastSeenAt"))
-            } }, (0 until receiveFrom.length()).mapTo(linkedSetOf()) { receiveFrom.getString(it) })
+        return SyncDeviceState(
+            json.getString("currentDeviceId"),
+            json.optString("account"),
+            (0 until devices.length()).map { index ->
+                devices.getJSONObject(index).let {
+                    SyncDevice(
+                        it.getString("id"),
+                        it.optString("name", unnamed),
+                        it.optString("platform"),
+                        it.optString("publicKey"),
+                        it.optLong("lastSeenAt"),
+                    )
+                }
+            },
+            (0 until receiveFrom.length()).mapTo(linkedSetOf()) { receiveFrom.getString(it) },
+        )
     }
 
     private fun connectedApi(context: Context, config: SyncConfig): SyncApi {

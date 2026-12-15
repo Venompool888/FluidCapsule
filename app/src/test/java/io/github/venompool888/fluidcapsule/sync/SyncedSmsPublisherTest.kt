@@ -4,9 +4,12 @@ import io.github.venompool888.fluidcapsule.core.CapsuleAction
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
 import io.github.venompool888.fluidcapsule.rules.RulePack
+import io.github.venompool888.fluidcapsule.settings.AppRule
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
 
@@ -110,5 +113,94 @@ class SyncedSmsPublisherTest {
         assertEquals("第一行通知内容较长 第二行补充说明", longSms.body)
         assertEquals("第一行通知内容较长\n第二行补充说明", longSms.expandedBody)
         assertEquals(display.now, longSms.sourcePostedAtMillis)
+    }
+
+    @Test fun honorsIncludeExcludeKeywordsOtpOnlyAndMaxBodyChars() {
+        val excludedRule = AppRule(excludeKeywords = "promo, 广告")
+        assertNull(
+            SyncedSmsPublisher.capsule(
+                "ex-1",
+                sms("Special promo verification code 482913"),
+                RulePack.EMPTY,
+                display.copy(appRule = excludedRule),
+            ),
+        )
+
+        val includeRule = AppRule(includeKeywords = "Bank, 银行")
+        assertNull(
+            SyncedSmsPublisher.capsule(
+                "inc-miss",
+                sms("Your verification code is 482913"),
+                RulePack.EMPTY,
+                display.copy(appRule = includeRule),
+            ),
+        )
+        assertNotNull(
+            SyncedSmsPublisher.capsule(
+                "inc-hit",
+                sms("Bank verification code is 482913"),
+                RulePack.EMPTY,
+                display.copy(appRule = includeRule),
+            ),
+        )
+
+        val otpOnlyDisplay = display.copy(otpOnly = true)
+        assertNull(SyncedSmsPublisher.capsule("plain-skip", sms("Dinner at 7pm"), RulePack.EMPTY, otpOnlyDisplay))
+        assertNotNull(
+            SyncedSmsPublisher.capsule("otp-pass", sms("Your verification code is 482913"), RulePack.EMPTY, otpOnlyDisplay),
+        )
+
+        val cappedRule = AppRule(maxBodyChars = 30)
+        val longBody = "A".repeat(80)
+        val capped = SyncedSmsPublisher.capsule("cap-1", sms(longBody), RulePack.EMPTY, display.copy(appRule = cappedRule))!!
+        assertTrue("Expected body capped to <= 30 chars, got ${capped.body.length}", capped.body.length <= 30)
+        assertTrue("Expected expandedBody capped to <= 30 chars", (capped.expandedBody?.length ?: 0) <= 30)
+    }
+
+    @Test fun suppressesStaleOrFutureSkewedOtpReplaysWhileAllowingFreshOtpAndOrdinarySms() {
+        val now = 2_000_000L
+        val timedDisplay = display.copy(now = now)
+
+        // Exact 15-minute boundary is still valid.
+        val atBoundary = sms("Your verification code is 482913").put("timestamp", now - SyncedSmsPublisher.MAX_OTP_AGE_MILLIS)
+        val boundaryEvent = SyncedSmsPublisher.capsule("otp-edge", atBoundary, RulePack.EMPTY, timedDisplay)
+        assertNotNull(boundaryEvent)
+        assertEquals(now - SyncedSmsPublisher.MAX_OTP_AGE_MILLIS, boundaryEvent!!.sourcePostedAtMillis)
+
+        // 1 ms past 15-minute age limit is rejected as a stale replay.
+        val stale = sms("Your verification code is 482913").put("timestamp", now - SyncedSmsPublisher.MAX_OTP_AGE_MILLIS - 1L)
+        assertNull(SyncedSmsPublisher.capsule("otp-stale", stale, RulePack.EMPTY, timedDisplay))
+
+        // Far-future skewed OTP is also rejected.
+        val futureSkew = sms("Your verification code is 482913").put("timestamp", now + SyncedSmsPublisher.MAX_FUTURE_SKEW_MILLIS + 1L)
+        assertNull(SyncedSmsPublisher.capsule("otp-future", futureSkew, RulePack.EMPTY, timedDisplay))
+
+        // Ordinary non-OTP SMS older than 15 minutes still publishes with its original timestamp.
+        val oldOrdinary = sms("Package delivered at front desk").put("timestamp", now - 20 * 60_000L)
+        val oldEvent = SyncedSmsPublisher.capsule("sms-old", oldOrdinary, RulePack.EMPTY, timedDisplay)!!
+        assertEquals(CapsuleKind.NOTIFICATION, oldEvent.kind)
+        assertEquals(now - 20 * 60_000L, oldEvent.sourcePostedAtMillis)
+    }
+
+    @Test fun surfacesSimSlotAndLineNumberMetadataInSourceLabel() {
+        val simOnly = sms("Your verification code is 482913").put("simSlot", 2)
+        val simEvent = SyncedSmsPublisher.capsule("sim-1", simOnly, RulePack.EMPTY, display)!!
+        assertEquals("SMS · Pixel · SIM 2", simEvent.sourceLabel)
+
+        val zhSimEvent = SyncedSmsPublisher.capsule(
+            "sim-zh",
+            simOnly,
+            RulePack.EMPTY,
+            display.copy(locale = Locale.SIMPLIFIED_CHINESE),
+        )!!
+        assertEquals("短信 · Pixel · SIM 2", zhSimEvent.sourceLabel)
+
+        val lineOnly = sms("Hello").put("lineNumber", " +61400111222 ")
+        val lineEvent = SyncedSmsPublisher.capsule("line-1", lineOnly, RulePack.EMPTY, display)!!
+        assertEquals("SMS · Pixel · +61400111222", lineEvent.sourceLabel)
+
+        val both = sms("Hello").put("simSlot", 1).put("lineNumber", "+61400111222")
+        val bothEvent = SyncedSmsPublisher.capsule("both-1", both, RulePack.EMPTY, display)!!
+        assertEquals("SMS · Pixel · SIM 1 · +61400111222", bothEvent.sourceLabel)
     }
 }

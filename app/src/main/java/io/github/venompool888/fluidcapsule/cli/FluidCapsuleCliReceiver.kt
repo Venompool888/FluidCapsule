@@ -12,64 +12,88 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import io.github.venompool888.fluidcapsule.BuildConfig
+import io.github.venompool888.fluidcapsule.history.NotificationHistoryEntry
+import io.github.venompool888.fluidcapsule.history.NotificationHistoryStore
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveService
 import io.github.venompool888.fluidcapsule.notification.CapsuleNotificationListenerService
-import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
 import io.github.venompool888.fluidcapsule.settings.AppRule
 import io.github.venompool888.fluidcapsule.settings.AppRuleStore
 import io.github.venompool888.fluidcapsule.settings.CapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit
+import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
 import io.github.venompool888.fluidcapsule.settings.UserSettings
-import io.github.venompool888.fluidcapsule.history.NotificationHistoryEntry
-import io.github.venompool888.fluidcapsule.history.NotificationHistoryStore
 import io.github.venompool888.fluidcapsule.sync.SyncCredentials
+import io.github.venompool888.fluidcapsule.sync.SyncDevice
 import io.github.venompool888.fluidcapsule.sync.SyncEngine
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 class FluidCapsuleCliReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val command = intent.getStringExtra(EXTRA_COMMAND)?.trim().orEmpty()
-        if (command.startsWith("sync-")) {
-            val pending = goAsync()
-            SyncEngine.executor.execute {
-                try {
-                    val response = executeSync(context, command, intent)
-                    pending.setResult(Activity.RESULT_OK, response.toString(), null)
-                } catch (error: Exception) {
-                    pending.setResult(Activity.RESULT_CANCELED,
-                        result(command).put("ok", false).put("error", error.message ?: error.javaClass.simpleName).toString(), null)
-                } finally { pending.finish() }
+        // Defense-in-depth: CLI receiver is also stripped from the release AndroidManifest.
+        if (!BuildConfig.DEBUG) {
+            if (isOrderedBroadcast) {
+                resultCode = Activity.RESULT_CANCELED
+                resultData = JSONObject()
+                    .put("ok", false)
+                    .put("command", command)
+                    .put("error", "CLI receiver is disabled in release builds")
+                    .toString()
             }
             return
         }
-        runCatching { execute(context, command, intent) }
-            .onSuccess { respond(Activity.RESULT_OK, it) }
-            .onFailure { error ->
-                respond(
-                    Activity.RESULT_CANCELED,
-                    JSONObject()
-                        .put("ok", false)
-                        .put("command", command)
-                        .put("error", error.message ?: error.javaClass.simpleName),
-                )
+
+        val appContext = context.applicationContext
+        val ordered = isOrderedBroadcast
+        val pending = goAsync()
+        val executor = if (command.startsWith("sync-")) SyncEngine.executor else cliExecutor
+        executor.execute {
+            try {
+                val response = if (command.startsWith("sync-")) {
+                    executeSync(appContext, command, intent)
+                } else {
+                    execute(appContext, command, intent)
+                }
+                if (ordered) {
+                    pending.setResult(Activity.RESULT_OK, response.toString(), null)
+                }
+            } catch (error: Exception) {
+                if (ordered) {
+                    pending.setResult(
+                        Activity.RESULT_CANCELED,
+                        result(command)
+                            .put("ok", false)
+                            .put("error", error.message ?: error.javaClass.simpleName)
+                            .toString(),
+                        null,
+                    )
+                }
+            } finally {
+                pending.finish()
             }
+        }
     }
 
     private fun executeSync(context: Context, command: String, intent: Intent): JSONObject {
         val response = result(command)
         when (command) {
-            "sync-connect" -> SyncEngine.connect(context, SyncCredentials(
-                server = intent.getStringExtra("server").orEmpty(),
-                code = intent.getStringExtra("code").orEmpty(),
-                username = intent.getStringExtra("username").orEmpty(),
-                password = intent.getStringExtra("password").orEmpty(),
-            ))
+            "sync-connect" -> SyncEngine.connect(
+                context,
+                SyncCredentials(
+                    server = intent.getStringExtra("server").orEmpty(),
+                    code = intent.getStringExtra("code").orEmpty(),
+                    username = intent.getStringExtra("username").orEmpty(),
+                    password = intent.getStringExtra("password").orEmpty(),
+                ),
+            )
             "sync-receive-all" -> {
                 SyncEngine.saveRoutes(context) { state ->
-                    state.devices.filter { it.id != state.currentDeviceId }.mapTo(linkedSetOf()) { it.id }
+                    selectReceiveAllDeviceIds(state.devices, state.currentDeviceId)
                 }
             }
             "sync-pull" -> response.put("published", SyncEngine.pull(context))
@@ -100,13 +124,13 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
             NotificationWhitelist.clear(context)
             result(command).put("packages", JSONArray())
         }
-        "set-show-otp-directly" -> setBoolean(context, command, intent) {
+        "set-show-otp-directly" -> setBoolean(command, intent) {
             UserSettings.setShowOtpDirectly(context, it)
         }
-        "set-otp-overlay" -> setBoolean(context, command, intent) {
+        "set-otp-overlay" -> setBoolean(command, intent) {
             UserSettings.setOtpOverlayEnabled(context, it)
         }
-        "set-download-capsule" -> setBoolean(context, command, intent) {
+        "set-download-capsule" -> setBoolean(command, intent) {
             UserSettings.setDownloadCapsuleEnabled(context, it)
         }
         "set-download-ring-mode" -> {
@@ -132,17 +156,17 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
                 .put("value", skin.storageValue)
                 .put("resolved", UserSettings.resolvedCapsuleSkin(context).storageValue)
         }
-        "set-mask-clipboard" -> setBoolean(context, command, intent) {
+        "set-mask-clipboard" -> setBoolean(command, intent) {
             UserSettings.setMaskOtpClipboardPreview(context, it)
         }
-        "set-show-whitelist-content" -> setBoolean(context, command, intent) {
+        "set-show-whitelist-content" -> setBoolean(command, intent) {
             UserSettings.setShowWhitelistContent(context, it)
         }
         "set-keep-alive" -> setKeepAlive(context, command, requiredBoolean(intent))
-        "set-display-duration" -> setInteger(context, command, intent, 1, 30) {
+        "set-display-duration" -> setInteger(command, intent, 1, 30) {
             UserSettings.setCapsuleDisplayDurationMinutes(context, it)
         }
-        "set-history-enabled" -> setBoolean(context, command, intent) {
+        "set-history-enabled" -> setBoolean(command, intent) {
             UserSettings.setNotificationHistoryEnabled(context, it)
         }
         "set-history-sort" -> {
@@ -276,7 +300,6 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
     }
 
     private fun setBoolean(
-        context: Context,
         command: String,
         intent: Intent,
         setter: (Boolean) -> Unit,
@@ -287,7 +310,6 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
     }
 
     private fun setInteger(
-        context: Context,
         command: String,
         intent: Intent,
         min: Int,
@@ -318,81 +340,16 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
             limit = requestedLimit,
             snapshotMaxId = snapshotMaxId,
         )
-
-        var includedEntries = emptyList<NotificationHistoryEntry>()
-        var index = 0
-        while (index < page.entries.size) {
-            val candidateEntries = includedEntries + page.entries[index]
-            val candidateHasMore = index + 1 < page.entries.size || page.hasMore
-            val candidate = historyExportJson(
-                afterId = afterId,
-                limit = requestedLimit,
-                snapshotMaxId = page.snapshotMaxId,
-                entries = candidateEntries,
-                nextAfterId = candidateEntries.lastOrNull()?.id?.takeIf { candidateHasMore },
-                hasMore = candidateHasMore,
-            )
-            if (candidate.toString().toByteArray(Charsets.UTF_8).size > MAX_EXPORT_BYTES) {
-                if (includedEntries.isEmpty()) {
-                    throw IllegalArgumentException(
-                        "history export row exceeds ${MAX_EXPORT_BYTES} UTF-8 bytes; no row was truncated",
-                    )
-                }
-                break
-            }
-            includedEntries = candidateEntries
-            index++
-        }
-
-        val hasMore = includedEntries.size < page.entries.size || page.hasMore
-        return historyExportJson(
+        return packHistoryExportPage(
             afterId = afterId,
             limit = requestedLimit,
             snapshotMaxId = page.snapshotMaxId,
-            entries = includedEntries,
-            nextAfterId = includedEntries.lastOrNull()?.id?.takeIf { hasMore }
-                ?: page.nextAfterId?.takeIf { includedEntries.isNotEmpty() },
-            hasMore = hasMore,
-        ).also { body ->
-            require(body.toString().toByteArray(Charsets.UTF_8).size <= MAX_EXPORT_BYTES) {
-                "history export response exceeds ${MAX_EXPORT_BYTES} UTF-8 bytes"
-            }
-        }
+            entries = page.entries,
+            pageHasMore = page.hasMore,
+            pageNextAfterId = page.nextAfterId,
+            maxBytes = MAX_EXPORT_BYTES,
+        )
     }
-
-    private fun historyExportJson(
-        afterId: Long,
-        limit: Int,
-        snapshotMaxId: Long,
-        entries: List<NotificationHistoryEntry>,
-        nextAfterId: Long?,
-        hasMore: Boolean,
-    ): JSONObject {
-        val entryArray = JSONArray().apply {
-            entries.forEach { entry -> put(historyEntryJson(entry)) }
-        }
-        return result("history-export")
-            .put("afterId", afterId)
-            .put("limit", limit.coerceIn(1, NotificationHistoryStore.MAX_EXPORT_PAGE_SIZE))
-            .put("count", entries.size)
-            .put("snapshotMaxId", snapshotMaxId)
-            .put("nextAfterId", nextAfterId ?: JSONObject.NULL)
-            .put("hasMore", hasMore)
-            .put("entries", entryArray)
-    }
-
-    private fun historyEntryJson(entry: NotificationHistoryEntry): JSONObject =
-        JSONObject()
-            .put("id", entry.id)
-            .put("sourcePackage", entry.sourcePackage)
-            .put("sourceLabel", entry.sourceLabel)
-            .put("title", entry.title)
-            .put("primaryText", entry.primaryText)
-            .put("combinedText", entry.combinedText)
-            .put("postedAtMillis", entry.postedAtMillis)
-            .put("capturedAtMillis", entry.capturedAtMillis)
-            .put("decision", entry.decision)
-            .put("decisionDetail", entry.decisionDetail)
 
     private fun updateAppRule(context: Context, intent: Intent): JSONObject {
         val packageName = requiredPackage(intent)
@@ -401,21 +358,29 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
         val value = requiredValue(intent)
         val current = AppRuleStore.get(context, packageName)
         val updated = when (key) {
-            "ttl" -> current.copy(ttlMinutes = value.toIntOrNull()?.takeIf { it in 0..30 }
-                ?: throw IllegalArgumentException("ttl must be 0..30; 0 inherits global"))
-            "priority" -> current.copy(priority = when (value.lowercase()) {
-                "low", "-1" -> -1
-                "normal", "0" -> 0
-                "high", "1" -> 1
-                else -> throw IllegalArgumentException("priority must be low|normal|high")
-            })
-            "content" -> current.copy(contentMode = value.lowercase().also {
-                require(it in setOf(AppRule.CONTENT_INHERIT, AppRule.CONTENT_SHOW, AppRule.CONTENT_HIDE)) {
-                    "content must be inherit|show|hide"
-                }
-            })
-            "max-body" -> current.copy(maxBodyChars = value.toIntOrNull()?.takeIf { it in 20..500 }
-                ?: throw IllegalArgumentException("max-body must be 20..500"))
+            "ttl" -> current.copy(
+                ttlMinutes = value.toIntOrNull()?.takeIf { it in 0..30 }
+                    ?: throw IllegalArgumentException("ttl must be 0..30; 0 inherits global"),
+            )
+            "priority" -> current.copy(
+                priority = when (value.lowercase()) {
+                    "low", "-1" -> -1
+                    "normal", "0" -> 0
+                    "high", "1" -> 1
+                    else -> throw IllegalArgumentException("priority must be low|normal|high")
+                },
+            )
+            "content" -> current.copy(
+                contentMode = value.lowercase().also {
+                    require(it in setOf(AppRule.CONTENT_INHERIT, AppRule.CONTENT_SHOW, AppRule.CONTENT_HIDE)) {
+                        "content must be inherit|show|hide"
+                    }
+                },
+            )
+            "max-body" -> current.copy(
+                maxBodyChars = value.toIntOrNull()?.takeIf { it in 20..500 }
+                    ?: throw IllegalArgumentException("max-body must be 20..500"),
+            )
             "include" -> current.copy(includeKeywords = value)
             "exclude" -> current.copy(excludeKeywords = value)
             "record-history" -> current.copy(recordHistory = parseBoolean(value))
@@ -444,11 +409,13 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
     }
 
     private fun setKeepAlive(context: Context, command: String, enabled: Boolean): JSONObject {
-        UserSettings.setKeepAliveEnabled(context, enabled)
         val serviceIntent = Intent(context, KeepAliveService::class.java)
         if (enabled) {
+            // Only persist keep_alive_enabled = true after startForegroundService() succeeds.
             context.startForegroundService(serviceIntent)
+            UserSettings.setKeepAliveEnabled(context, true)
         } else {
+            UserSettings.setKeepAliveEnabled(context, false)
             context.stopService(serviceIntent)
         }
         return result(command).put("value", enabled)
@@ -507,14 +474,9 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
         else -> throw IllegalArgumentException("value must be true|false")
     }
 
-    private fun result(command: String) = JSONObject().put("ok", true).put("command", command)
-
-    private fun respond(code: Int, body: JSONObject) {
-        resultCode = code
-        resultData = body.toString()
-    }
-
     companion object {
+        private val cliExecutor = Executors.newSingleThreadExecutor { Thread(it, "FcCli-worker") }
+
         private const val EXTRA_COMMAND = "command"
         private const val EXTRA_PACKAGE = "package"
         private const val EXTRA_VALUE = "value"
@@ -523,8 +485,219 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
         private const val EXTRA_AFTER_ID = "after-id"
         private const val EXTRA_LIMIT = "limit"
         private const val EXTRA_SNAPSHOT_MAX_ID = "snapshot-max-id"
-        private const val MAX_EXPORT_BYTES = 64 * 1024
+        internal const val MAX_EXPORT_BYTES = 64 * 1024
+        private const val ENVELOPE_SLACK_BYTES = 64
         private const val OPSTR_RECEIVE_SENSITIVE_NOTIFICATIONS =
             "android:receive_sensitive_notifications"
+
+        private fun result(command: String) = JSONObject().put("ok", true).put("command", command)
+
+        internal fun selectReceiveAllDeviceIds(
+            devices: List<SyncDevice>,
+            currentDeviceId: String,
+        ): LinkedHashSet<String> =
+            devices.filter { it.id != currentDeviceId && it.canSend }.mapTo(linkedSetOf()) { it.id }
+
+        /**
+         * Packs history export entries in O(N) time within [maxBytes].
+         * If a single entry alone exceeds [maxBytes], its text fields are cleanly truncated with
+         * `"truncated": true` so pagination advances past that ID instead of deadlocking forever.
+         */
+        internal fun packHistoryExportPage(
+            afterId: Long,
+            limit: Int,
+            snapshotMaxId: Long,
+            entries: List<NotificationHistoryEntry>,
+            pageHasMore: Boolean,
+            pageNextAfterId: Long?,
+            maxBytes: Int = MAX_EXPORT_BYTES,
+        ): JSONObject {
+            val coercedLimit = limit.coerceIn(1, NotificationHistoryStore.MAX_EXPORT_PAGE_SIZE)
+            val baseEnvelopeBytes = historyExportJsonFromArray(
+                afterId = afterId,
+                limit = coercedLimit,
+                snapshotMaxId = snapshotMaxId,
+                entryArray = JSONArray(),
+                count = entries.size,
+                nextAfterId = entries.lastOrNull()?.id ?: snapshotMaxId,
+                hasMore = true,
+                truncatedCount = 1,
+            ).toString().toByteArray(Charsets.UTF_8).size + ENVELOPE_SLACK_BYTES
+
+            val includedJsons = mutableListOf<JSONObject>()
+            val includedIds = mutableListOf<Long>()
+            var runningBytes = baseEnvelopeBytes
+            var truncatedCount = 0
+
+            for (entry in entries) {
+                val entryJson = historyEntryJson(entry)
+                val entryBytes = entryJson.toString().toByteArray(Charsets.UTF_8).size
+                val separatorBytes = if (includedJsons.isEmpty()) 0 else 1
+
+                if (runningBytes + separatorBytes + entryBytes <= maxBytes) {
+                    includedJsons.add(entryJson)
+                    includedIds.add(entry.id)
+                    runningBytes += separatorBytes + entryBytes
+                } else if (includedJsons.isEmpty()) {
+                    // Single oversized row: truncate text fields proportionally so cursor advances.
+                    val budgetForRow = (maxBytes - baseEnvelopeBytes).coerceAtLeast(256)
+                    val truncatedJson = truncateOversizedEntry(entry, budgetForRow)
+                    includedJsons.add(truncatedJson)
+                    includedIds.add(entry.id)
+                    truncatedCount = 1
+                    break
+                } else {
+                    break
+                }
+            }
+
+            // Final exact-size guard in case of tight boundary arithmetic.
+            while (true) {
+                val hasMore = includedJsons.size < entries.size || pageHasMore
+                val nextAfterId = includedIds.lastOrNull()?.takeIf { hasMore }
+                    ?: pageNextAfterId?.takeIf { includedJsons.isNotEmpty() }
+                val entryArray = JSONArray().apply { includedJsons.forEach(::put) }
+                val response = historyExportJsonFromArray(
+                    afterId = afterId,
+                    limit = coercedLimit,
+                    snapshotMaxId = snapshotMaxId,
+                    entryArray = entryArray,
+                    count = includedJsons.size,
+                    nextAfterId = nextAfterId,
+                    hasMore = hasMore,
+                    truncatedCount = truncatedCount,
+                )
+                val actualBytes = response.toString().toByteArray(Charsets.UTF_8).size
+                if (actualBytes <= maxBytes) return response
+                if (includedJsons.size > 1) {
+                    includedJsons.removeAt(includedJsons.lastIndex)
+                    includedIds.removeAt(includedIds.lastIndex)
+                } else if (includedJsons.size == 1 && truncatedCount == 0) {
+                    val budgetForRow = (maxBytes - baseEnvelopeBytes).coerceAtLeast(256)
+                    includedJsons[0] = truncateOversizedEntry(entries.first(), budgetForRow)
+                    truncatedCount = 1
+                } else {
+                    throw IllegalArgumentException("history export response exceeds $maxBytes UTF-8 bytes")
+                }
+            }
+        }
+
+        private fun truncateOversizedEntry(
+            entry: NotificationHistoryEntry,
+            maxEntryBytes: Int,
+        ): JSONObject {
+            val metadataSkeleton = JSONObject()
+                .put("id", entry.id)
+                .put("sourcePackage", entry.sourcePackage)
+                .put("sourceLabel", entry.sourceLabel)
+                .put("title", "")
+                .put("primaryText", "")
+                .put("combinedText", "")
+                .put("postedAtMillis", entry.postedAtMillis)
+                .put("capturedAtMillis", entry.capturedAtMillis)
+                .put("decision", entry.decision)
+                .put("decisionDetail", "")
+                .put("truncated", true)
+            val overhead = metadataSkeleton.toString().toByteArray(Charsets.UTF_8).size
+            val availableTextBytes = (maxEntryBytes - overhead - 32).coerceAtLeast(64)
+
+            // Allocate bounded UTF-8 budgets across the four variable-length string fields.
+            val titleBudget = minOf(availableTextBytes / 8, 512).coerceAtLeast(16)
+            val detailBudget = minOf(availableTextBytes / 8, 512).coerceAtLeast(16)
+            val remaining = (availableTextBytes - titleBudget - detailBudget).coerceAtLeast(32)
+            val primaryBudget = remaining / 2
+            val combinedBudget = remaining - primaryBudget
+
+            var candidate = JSONObject()
+                .put("id", entry.id)
+                .put("sourcePackage", entry.sourcePackage)
+                .put("sourceLabel", entry.sourceLabel)
+                .put("title", truncateJsonSafe(entry.title, titleBudget))
+                .put("primaryText", truncateJsonSafe(entry.primaryText, primaryBudget))
+                .put("combinedText", truncateJsonSafe(entry.combinedText, combinedBudget))
+                .put("postedAtMillis", entry.postedAtMillis)
+                .put("capturedAtMillis", entry.capturedAtMillis)
+                .put("decision", entry.decision)
+                .put("decisionDetail", truncateJsonSafe(entry.decisionDetail, detailBudget))
+                .put("truncated", true)
+
+            // JSON escaping (e.g. quotes/newlines/control chars) can expand bytes; shrink if needed.
+            var scale = 0.75
+            while (candidate.toString().toByteArray(Charsets.UTF_8).size > maxEntryBytes && scale > 0.05) {
+                candidate = JSONObject()
+                    .put("id", entry.id)
+                    .put("sourcePackage", entry.sourcePackage)
+                    .put("sourceLabel", entry.sourceLabel)
+                    .put("title", truncateJsonSafe(entry.title, (titleBudget * scale).toInt().coerceAtLeast(8)))
+                    .put("primaryText", truncateJsonSafe(entry.primaryText, (primaryBudget * scale).toInt().coerceAtLeast(8)))
+                    .put("combinedText", truncateJsonSafe(entry.combinedText, (combinedBudget * scale).toInt().coerceAtLeast(8)))
+                    .put("postedAtMillis", entry.postedAtMillis)
+                    .put("capturedAtMillis", entry.capturedAtMillis)
+                    .put("decision", entry.decision)
+                    .put("decisionDetail", truncateJsonSafe(entry.decisionDetail, (detailBudget * scale).toInt().coerceAtLeast(8)))
+                    .put("truncated", true)
+                scale *= 0.5
+            }
+            return candidate
+        }
+
+        private fun truncateJsonSafe(value: String, maxUtf8Bytes: Int): String {
+            if (value.toByteArray(Charsets.UTF_8).size <= maxUtf8Bytes) return value
+            val suffix = "…"
+            val suffixBytes = suffix.toByteArray(Charsets.UTF_8).size
+            val limit = (maxUtf8Bytes - suffixBytes).coerceAtLeast(0)
+            val out = StringBuilder()
+            var used = 0
+            var index = 0
+            while (index < value.length) {
+                val cp = value.codePointAt(index)
+                val charCount = Character.charCount(cp)
+                val encodedLen = when {
+                    cp <= 0x7F -> 1
+                    cp <= 0x7FF -> 2
+                    cp <= 0xFFFF -> 3
+                    else -> 4
+                }
+                if (used + encodedLen > limit) break
+                out.appendCodePoint(cp)
+                used += encodedLen
+                index += charCount
+            }
+            return out.append(suffix).toString()
+        }
+
+        private fun historyExportJsonFromArray(
+            afterId: Long,
+            limit: Int,
+            snapshotMaxId: Long,
+            entryArray: JSONArray,
+            count: Int,
+            nextAfterId: Long?,
+            hasMore: Boolean,
+            truncatedCount: Int,
+        ): JSONObject = result("history-export")
+            .put("afterId", afterId)
+            .put("limit", limit)
+            .put("count", count)
+            .put("snapshotMaxId", snapshotMaxId)
+            .put("nextAfterId", nextAfterId ?: JSONObject.NULL)
+            .put("hasMore", hasMore)
+            .apply {
+                if (truncatedCount > 0) put("truncatedCount", truncatedCount)
+            }
+            .put("entries", entryArray)
+
+        private fun historyEntryJson(entry: NotificationHistoryEntry): JSONObject =
+            JSONObject()
+                .put("id", entry.id)
+                .put("sourcePackage", entry.sourcePackage)
+                .put("sourceLabel", entry.sourceLabel)
+                .put("title", entry.title)
+                .put("primaryText", entry.primaryText)
+                .put("combinedText", entry.combinedText)
+                .put("postedAtMillis", entry.postedAtMillis)
+                .put("capturedAtMillis", entry.capturedAtMillis)
+                .put("decision", entry.decision)
+                .put("decisionDetail", entry.decisionDetail)
     }
 }

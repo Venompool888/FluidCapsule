@@ -15,26 +15,44 @@ class RuleStore(
     private val directory: File = File(context.filesDir, "rule_subscription"),
     private val appVersionCode: Int = context.packageManager
         .getPackageInfo(context.packageName, 0).longVersionCode.toInt(),
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val current = AtomicFile(File(directory, "current.bin"))
     private val previous = AtomicFile(File(directory, "previous.bin"))
+    private val versionFloor = AtomicFile(File(directory, "version_floor.txt"))
 
     @Synchronized
     fun loadLatest(): VerifiedRuleBundle? = read(current) ?: read(previous)
 
     @Synchronized
+    fun monotonicVersionFloor(): Int = maxOf(
+        readVersionFloor(),
+        loadLatest()?.pack?.version ?: 0,
+    )
+
+    @Synchronized
     fun install(bundle: VerifiedRuleBundle) {
         val checked = reverify(bundle)
+        require(!checked.verifiedManifest.manifest.isExpired(clock())) { "Rule manifest expired" }
         require(checked.pack.version > RulePack.BUNDLED.version) { "Not newer than bundled rules" }
         val existing = loadLatest()
         require(existing == null || checked.pack.version > existing.pack.version) { "Rule downgrade" }
+        val floor = readVersionFloor()
+        require(checked.pack.version >= floor) { "Rule downgrade below monotonic floor" }
         directory.mkdirs()
         if (existing != null) write(previous, encode(existing))
         write(current, encode(checked))
+        writeVersionFloor(maxOf(floor, checked.pack.version))
     }
 
     @Synchronized
     fun restoreBuiltIn() {
+        val existingVersion = loadLatest()?.pack?.version ?: 0
+        val preservedFloor = maxOf(readVersionFloor(), existingVersion)
+        if (preservedFloor > 0) {
+            directory.mkdirs()
+            writeVersionFloor(preservedFloor)
+        }
         current.delete()
         previous.delete()
     }
@@ -67,6 +85,18 @@ class RuleStore(
         require(checked.manifest.minAppVersionCode <= appVersionCode) { "Incompatible app version" }
         trust.verifyPack(checked, pack)
     }.getOrNull()
+
+    private fun readVersionFloor(): Int = runCatching {
+        if (!versionFloor.baseFile.exists()) return 0
+        val text = versionFloor.openRead().use { input ->
+            String(input.readNBytes(32), Charsets.UTF_8).trim()
+        }
+        text.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    }.getOrDefault(0)
+
+    private fun writeVersionFloor(version: Int) {
+        write(versionFloor, version.toString().toByteArray(Charsets.UTF_8))
+    }
 
     private fun encode(bundle: VerifiedRuleBundle): ByteArray {
         val output = ByteArrayOutputStream()

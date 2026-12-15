@@ -10,6 +10,22 @@ interface RuleUpdateStateStore {
     var signature: ByteArray?
     var dismissedVersion: Int
     var restoredVersion: Int
+    var highestInstalledVersion: Int
+        get() = 0
+        set(_) {}
+
+    fun saveVerifiedManifest(manifest: ByteArray, signature: ByteArray, checkedAtMillis: Long) {
+        this.manifest = manifest
+        this.signature = signature
+        this.lastSuccessfulCheckMillis = checkedAtMillis
+    }
+
+    fun recordRestoreAndFloor(version: Int) {
+        restoredVersion = version
+        if (version > highestInstalledVersion) {
+            highestInstalledVersion = version
+        }
+    }
 }
 
 class RuleSubscriptionPrefs(context: Context) : RuleUpdateStateStore {
@@ -38,6 +54,30 @@ class RuleSubscriptionPrefs(context: Context) : RuleUpdateStateStore {
     override var restoredVersion: Int
         get() = prefs.getInt("restored_version", 0)
         set(value) { prefs.edit().putInt("restored_version", value).apply() }
+
+    override var highestInstalledVersion: Int
+        get() = prefs.getInt("highest_installed_version", 0)
+        set(value) {
+            val monotonic = maxOf(value, prefs.getInt("highest_installed_version", 0))
+            prefs.edit().putInt("highest_installed_version", monotonic).apply()
+        }
+
+    override fun saveVerifiedManifest(manifest: ByteArray, signature: ByteArray, checkedAtMillis: Long) {
+        val encoder = Base64.getEncoder()
+        prefs.edit()
+            .putString("manifest", encoder.encodeToString(manifest))
+            .putString("signature", encoder.encodeToString(signature))
+            .putLong("last_success", checkedAtMillis)
+            .apply()
+    }
+
+    override fun recordRestoreAndFloor(version: Int) {
+        val monotonic = maxOf(version, prefs.getInt("highest_installed_version", 0))
+        prefs.edit()
+            .putInt("restored_version", version)
+            .putInt("highest_installed_version", monotonic)
+            .apply()
+    }
 
     private fun bytes(key: String): ByteArray? = prefs.getString(key, null)?.let { encoded ->
         runCatching { Base64.getDecoder().decode(encoded) }.getOrNull()

@@ -11,7 +11,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
     <!-- Required by the user-facing whitelist picker in this private sideloaded utility. -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -23,6 +25,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.FluidCapsule">
@@ -35,11 +38,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".settings.WhitelistActivity"
-            android:exported="false"
-            android:label="@string/activity_whitelist_label" />
 
         <activity
             android:name=".settings.AppRuleActivity"
@@ -115,16 +113,6 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/Theme.FluidCapsule.ReplySheet" />
-
-        <!-- Only adb shell/system holders of DUMP may change settings through this receiver. -->
-        <receiver
-            android:name=".cli.FluidCapsuleCliReceiver"
-            android:exported="true"
-            android:permission="android.permission.DUMP">
-            <intent-filter>
-                <action android:name="io.github.venompool888.fluidcapsule.CLI" />
-            </intent-filter>
-        </receiver>
 
         <receiver
             android:name=".keepalive.BootReceiver"

@@ -6,7 +6,6 @@ import io.github.venompool888.fluidcapsule.parser.OtpParseResult
 import io.github.venompool888.fluidcapsule.parser.OtpParser
 import io.github.venompool888.fluidcapsule.rules.RuleStore
 import io.github.venompool888.fluidcapsule.rules.RuleTrust
-import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,7 +21,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class RuleStoreAndroidTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val pair = KeyPairGenerator.getInstance("Ed25519", BouncyCastleProvider()).generateKeyPair()
+    private val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
     private val trust = RuleTrust(pair.public)
     private val dir = File(context.filesDir, "test-rules-${UUID.randomUUID()}")
     private fun store(versionCode: Int = 38) = RuleStore(context, trust, dir, versionCode)
@@ -73,7 +72,7 @@ class RuleStoreAndroidTest {
         val pack = """{"schemaVersion":1,"version":$version,"otpKeywords":[{"id":"secure","phrase":"Secure number"}],"otpBindings":[],"verificationRequests":[],"otpExclusions":[],"linkExclusions":[]}""".toByteArray()
         val hash = MessageDigest.getInstance("SHA-256").digest(pack).joinToString("") { "%02x".format(it) }
         val manifest = """{"schemaVersion":1,"version":$version,"minAppVersionCode":$minApp,"packSha256":"$hash","notes":"test"}""".toByteArray()
-        val signer = Signature.getInstance("Ed25519", BouncyCastleProvider())
+        val signer = Signature.getInstance("Ed25519")
         signer.initSign(pair.private)
         signer.update(manifest)
         return trust.verifyPack(trust.verifyManifest(manifest, Base64.getEncoder().encode(signer.sign())), pack)

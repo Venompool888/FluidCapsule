@@ -24,7 +24,6 @@ import io.github.venompool888.fluidcapsule.rules.RuleUpdateGateway
 import io.github.venompool888.fluidcapsule.rules.RuleUpdateGatewayProvider
 import io.github.venompool888.fluidcapsule.rules.RuleUpdateStateStore
 import io.github.venompool888.fluidcapsule.rules.VerifiedManifest
-import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -135,12 +134,12 @@ class RuleSubscriptionUiTest {
 
     @Test
     fun signedFixtureInstallsThroughUiAndVerifiedStore() {
-        val keys = KeyPairGenerator.getInstance("Ed25519", BouncyCastleProvider()).generateKeyPair()
+        val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val trust = RuleTrust(keys.public)
         val pack = """{"schemaVersion":1,"version":2,"otpKeywords":[{"id":"synthetic","phrase":"Synthetic secure number"}],"otpBindings":[],"verificationRequests":[],"otpExclusions":[],"linkExclusions":[]}""".toByteArray()
         val hash = MessageDigest.getInstance("SHA-256").digest(pack).joinToString("") { "%02x".format(it) }
         val manifest = """{"schemaVersion":1,"version":2,"minAppVersionCode":38,"packSha256":"$hash","notes":"Synthetic test"}""".toByteArray()
-        val signer = Signature.getInstance("Ed25519", BouncyCastleProvider())
+        val signer = Signature.getInstance("Ed25519")
         signer.initSign(keys.private)
         signer.update(manifest)
         val signature = Base64.getEncoder().encode(signer.sign())
@@ -225,9 +224,9 @@ class RuleSubscriptionUiTest {
     }
 
     private fun available(): VerifiedManifest {
-        val keys = KeyPairGenerator.getInstance("Ed25519", BouncyCastleProvider()).generateKeyPair()
+        val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val manifest = """{"schemaVersion":1,"version":2,"minAppVersionCode":38,"packSha256":"${"0".repeat(64)}","notes":"test"}""".toByteArray()
-        val signer = Signature.getInstance("Ed25519", BouncyCastleProvider())
+        val signer = Signature.getInstance("Ed25519")
         signer.initSign(keys.private)
         signer.update(manifest)
         return RuleTrust(keys.public).verifyManifest(manifest, Base64.getEncoder().encode(signer.sign()))
