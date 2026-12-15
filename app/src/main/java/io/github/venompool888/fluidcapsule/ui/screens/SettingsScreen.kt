@@ -17,11 +17,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
@@ -30,12 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +57,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +67,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -80,12 +84,14 @@ import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
 import io.github.venompool888.fluidcapsule.settings.ResolvedCapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.ThemeMode
 import io.github.venompool888.fluidcapsule.shizuku.ShizukuAvailability
+import io.github.venompool888.fluidcapsule.ui.components.RestrictedSettingsGuideCard
 import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.SectionLabel
 import io.github.venompool888.fluidcapsule.ui.components.SettingSwitchRow
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
+import io.github.venompool888.fluidcapsule.ui.components.splitFormattedAroundNumber
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
 import io.github.venompool888.fluidcapsule.ui.motion.pressScale
@@ -128,13 +134,16 @@ fun SettingsScreen(
     onOpenPromotionSettings: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
     onOpenGitHubRepository: () -> Unit,
+    onShowMessage: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
     val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
+    val layoutDirection = LocalLayoutDirection.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val horizontalInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
 
     var sliderValue by remember(settingsState.capsuleDurationMinutes) {
         mutableFloatStateOf(settingsState.capsuleDurationMinutes.toFloat())
@@ -142,9 +151,12 @@ fun SettingsScreen(
     var lastTickMinute by remember(settingsState.capsuleDurationMinutes) {
         mutableIntStateOf(settingsState.capsuleDurationMinutes)
     }
-    var showRawDiagnostics by remember { mutableStateOf(false) }
+    var showRawDiagnostics by rememberSaveable { mutableStateOf(false) }
     var healthHubOffsetY by remember { mutableIntStateOf(0) }
-    var handledFocusRequestId by remember { mutableIntStateOf(0) }
+    var handledFocusRequestId by rememberSaveable { mutableIntStateOf(0) }
+    val openAppDetailsFailedText = stringResource(R.string.snackbar_open_app_details_failed)
+    val openSettingsFailedText = stringResource(R.string.snackbar_open_settings_failed)
+    val openOverlaySettingsFailedText = stringResource(R.string.snackbar_otp_overlay_settings_failed)
 
     LaunchedEffect(focusPermissionsRequestId, healthHubOffsetY, reducedMotion) {
         if (focusPermissionsRequestId > handledFocusRequestId && healthHubOffsetY > 0) {
@@ -160,10 +172,11 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(scrollState)
             .padding(
-                start = 16.dp,
-                end = 16.dp,
+                start = horizontalInsets.calculateStartPadding(layoutDirection) + 16.dp,
+                end = horizontalInsets.calculateEndPadding(layoutDirection) + 16.dp,
                 top = statusBarTop + 12.dp,
                 bottom = bottomContentPadding + 20.dp,
             ),
@@ -380,9 +393,15 @@ fun SettingsScreen(
                         color = scheme.onSurfaceVariant,
                     )
                 }
+                val durationMinutes = sliderValue.roundToInt()
+                val (durationPrefix, durationSuffix) = splitFormattedAroundNumber(
+                    stringResource(R.string.common_minutes_short, durationMinutes),
+                    durationMinutes.toLong(),
+                )
                 RollingStatusBadge(
-                    number = sliderValue.roundToInt(),
-                    suffix = stringResource(R.string.common_minutes_short, 0).removePrefix("0"),
+                    number = durationMinutes,
+                    prefix = durationPrefix,
+                    suffix = durationSuffix,
                     tone = StatusTone.PRIMARY,
                 )
             }
@@ -412,7 +431,7 @@ fun SettingsScreen(
                     },
                 ) {
                     Icon(
-                        Icons.Rounded.Remove,
+                        painter = painterResource(R.drawable.ic_remove),
                         contentDescription = stringResource(R.string.settings_duration_dec_desc),
                     )
                 }
@@ -618,7 +637,7 @@ fun SettingsScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudSync,
+                            painter = painterResource(R.drawable.ic_cloud_sync),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                         )
@@ -694,6 +713,15 @@ fun SettingsScreen(
                     }
                 },
             )
+            RestrictedSettingsGuideCard(
+                listenerEnabled = healthState.notificationListenerEnabled,
+                accessibilityEnabled = healthState.accessibilityKeepAliveEnabled,
+                onOpenAppInfo = {
+                    if (!SystemHealthChecker.openAppDetailsSettings(context)) {
+                        onShowMessage(openAppDetailsFailedText)
+                    }
+                },
+            )
             TonalSectionCard(
                 containerColor = scheme.surfaceContainerLow,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -724,7 +752,11 @@ fun SettingsScreen(
                             R.string.settings_action_enable
                         },
                     ),
-                    onAction = { SystemHealthChecker.openNotificationListenerSettings(context) },
+                    onAction = {
+                        if (!SystemHealthChecker.openNotificationListenerSettings(context)) {
+                            onShowMessage(openSettingsFailedText)
+                        }
+                    },
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
@@ -811,7 +843,11 @@ fun SettingsScreen(
                             R.string.settings_action_request
                         },
                     ),
-                    onAction = { SystemHealthChecker.openBatteryOptimizationSettings(context) },
+                    onAction = {
+                        if (!SystemHealthChecker.openBatteryOptimizationSettings(context)) {
+                            onShowMessage(openSettingsFailedText)
+                        }
+                    },
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
@@ -833,7 +869,11 @@ fun SettingsScreen(
                             R.string.settings_action_grant
                         },
                     ),
-                    onAction = { SystemHealthChecker.openOverlayPermissionSettings(context) },
+                    onAction = {
+                        if (!SystemHealthChecker.openOverlayPermissionSettings(context)) {
+                            onShowMessage(openOverlaySettingsFailedText)
+                        }
+                    },
                 )
 
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
@@ -856,7 +896,11 @@ fun SettingsScreen(
                             R.string.settings_action_setup
                         },
                     ),
-                    onAction = { SystemHealthChecker.openAccessibilitySettings(context) },
+                    onAction = {
+                        if (!SystemHealthChecker.openAccessibilitySettings(context)) {
+                            onShowMessage(openSettingsFailedText)
+                        }
+                    },
                 )
             }
         }
@@ -893,7 +937,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
+                    painter = painterResource(R.drawable.ic_expand_more),
                     contentDescription = stringResource(
                         if (showRawDiagnostics) {
                             R.string.settings_raw_diag_collapse
@@ -972,7 +1016,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    painter = painterResource(R.drawable.ic_open_in_new),
                     contentDescription = stringResource(R.string.settings_github_open_desc),
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),

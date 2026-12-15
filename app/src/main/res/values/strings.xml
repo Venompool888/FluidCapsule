@@ -103,11 +103,23 @@
     <string name="overview_status_pending_format">Setup · %1$d</string>
     <string name="overview_banner_cloud_title">Cloud SMS receiver active</string>
     <string name="overview_banner_cloud_subtitle">Grant permissions in Settings to also parse local notifications</string>
-    <string name="overview_banner_pending_subtitle">Complete setup in Settings to show live capsules</string>
-    <string name="overview_banner_go_settings">Settings</string>
+
+    <!-- Sideloaded Guided Setup Checklist -->
+    <string name="setup_guide_header_subtitle">Follow these steps to unlock sideloaded access and enable live capsules</string>
+    <string name="setup_guide_expand">Expand setup checklist</string>
+    <string name="setup_guide_collapse">Collapse setup checklist</string>
+    <string name="setup_guide_open_all_permissions">Open all permissions in Settings</string>
+    <string name="setup_restricted_card_title">Sideloaded APK? Unlock Restricted Settings</string>
+    <string name="setup_restricted_card_subtitle">Required on Android 13–16+ before Notification Access or Accessibility can be switched on</string>
+    <string name="setup_restricted_step_title">Allow Restricted Settings (Step 1)</string>
+    <string name="setup_restricted_step_body">Open App Info → tap the top-right ⋮ menu → choose \"Allow restricted settings\". If the switch is greyed out, tap it once first so the menu item appears.</string>
+    <string name="setup_open_app_info_btn">Open App Info</string>
+    <string name="setup_oem_hint_samsung">Samsung One UI: App Info → ⋮ → Allow restricted settings. Also set Battery to Unrestricted and turn on Live Notifications.</string>
+    <string name="setup_oem_hint_pixel">Google Pixel: App Info → ⋮ → Allow restricted settings. For Android 15+ OTP text reading, tap Sensitive Notifications to authorize via Shizuku or ADB.</string>
+    <string name="setup_oem_hint_coloros">ColorOS / OnePlus / Realme: App Info → ⋮ → Allow restricted settings, then allow background activity under Battery Usage.</string>
+    <string name="setup_oem_hint_generic">Android 13–16+: Open App Info → ⋮ → Allow restricted settings, then grant Notification Access and Unrestricted Battery.</string>
 
     <string name="overview_tile_sources_title">Sources</string>
-    <string name="overview_tile_sources_format">%1$d active</string>
     <string name="overview_tile_sources_sub">Whitelist &amp; per-app rules</string>
     <string name="overview_tile_sync_title">SMS Sync</string>
     <string name="overview_tile_sync_live">Live</string>
@@ -153,8 +165,9 @@
     <string name="overview_recent_parse">Last Parse</string>
     <string name="overview_recent_publish">Last Publish</string>
     <string name="overview_parse_none">No parses yet</string>
-    <string name="overview_parse_otp_success">Extracted OTP (%1$s)</string>
-    <string name="overview_parse_otp_ambiguous">Multiple OTP candidates (%1$s)</string>
+    <string name="overview_parse_otp_success_confidence">Extracted OTP (%1$d%% confidence)</string>
+    <string name="overview_parse_otp_success_plain">Extracted OTP</string>
+    <string name="overview_parse_otp_ambiguous_plain">Multiple OTP candidates detected</string>
     <string name="overview_parse_no_otp">No OTP matched</string>
     <string name="overview_parse_whitelist">Shown as whitelisted notification</string>
     <string name="overview_parse_not_whitelisted">Source not whitelisted</string>
@@ -164,12 +177,21 @@
     <string name="overview_parse_known_suppressed">Filtered promotional alert</string>
     <string name="overview_parse_known_adapted">Converted by app adapter</string>
     <string name="overview_parse_download">Parsed download progress capsule</string>
+    <string name="overview_parse_other">Processed notification</string>
     <string name="overview_pub_none">No capsules published yet</string>
     <string name="overview_pub_otp_island">OTP Dynamic Island</string>
     <string name="overview_pub_dl_island">Download Dynamic Island</string>
     <string name="overview_pub_live_update">System Live Update</string>
     <string name="overview_pub_fallback">Standard Notification</string>
     <string name="overview_pub_promo_check">Live Notification Settings Check</string>
+    <string name="overview_pub_other">Live Capsule</string>
+    <string name="overview_pub_detail_cutout">Cutout island</string>
+    <string name="overview_pub_detail_overlay">Floating overlay</string>
+    <string name="overview_pub_detail_completed">Completed</string>
+    <string name="overview_pub_detail_failed">Failed</string>
+    <string name="overview_pub_detail_promoted">Promoted to status bar</string>
+    <string name="overview_pub_detail_quiet">Quiet update</string>
+    <string name="overview_pub_detail_settings_fallback">Opened app notification settings</string>
 
     <!-- Settings Screen -->
     <string name="settings_appearance_title">Appearance &amp; Language</string>
@@ -314,8 +336,6 @@
     <string name="apps_rule_pack_chip">Rules v%1$d</string>
     <string name="apps_cloud_sms_label">Cloud Sync SMS</string>
     <string name="apps_list_hint">Apps · Enable and tap Tune on the right to customize rules</string>
-    <string name="apps_matched_header_prefix">Matches (</string>
-    <string name="apps_matched_header_suffix">)</string>
     <string name="apps_empty_loading">Scanning installed apps…</string>
     <string name="apps_empty_failed">Failed to load installed apps</string>
     <string name="apps_empty_no_match">No matching apps</string>
@@ -384,8 +404,9 @@
     <string name="history_privacy_off_desc">Privacy blur disabled</string>
     <string name="history_manage_btn">Manage</string>
     <string name="history_search_hint">Search app, title, or message</string>
-    <string name="history_sort_apps_prefix">Apps (</string>
-    <string name="history_sort_apps_suffix">)</string>
+    <string name="history_loading">Loading history…</string>
+    <string name="history_load_more_btn">Load more</string>
+    <string name="history_entry_blurred_a11y">Hidden by privacy blur</string>
     <string name="history_blur_banner">Privacy blur is active: bodies are obscured. Tap a row or the lock icon to view.</string>
     <string name="history_busy_retry">History transfer in progress; please wait</string>
     <string name="history_delete_entry_title">Delete this record?</string>
@@ -700,6 +721,14 @@
         <item quantity="one">%1$d permission pending</item>
         <item quantity="other">%1$d permissions pending</item>
     </plurals>
+    <plurals name="overview_tile_sources_count">
+        <item quantity="one">%1$d active</item>
+        <item quantity="other">%1$d active</item>
+    </plurals>
+    <plurals name="overview_parse_otp_ambiguous_count">
+        <item quantity="one">%1$d OTP candidate detected</item>
+        <item quantity="other">%1$d OTP candidates detected</item>
+    </plurals>
     <plurals name="overview_history_count">
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
@@ -712,6 +741,14 @@
         <item quantity="one">%1$d match</item>
         <item quantity="other">%1$d matches</item>
     </plurals>
+    <plurals name="apps_matched_header">
+        <item quantity="one">Matches (%1$d)</item>
+        <item quantity="other">Matches (%1$d)</item>
+    </plurals>
+    <plurals name="history_sort_apps_count">
+        <item quantity="one">Apps (%1$d)</item>
+        <item quantity="other">Apps (%1$d)</item>
+    </plurals>
     <plurals name="history_total_records">
         <item quantity="one">%1$s · %2$d record</item>
         <item quantity="other">%1$s · %2$d records</item>
@@ -723,6 +760,18 @@
     <plurals name="history_deleted_count">
         <item quantity="one">Deleted %1$d record</item>
         <item quantity="other">Deleted %1$d records</item>
+    </plurals>
+    <plurals name="history_truncated_total_notice">
+        <item quantity="one">Showing %1$d of %2$d record</item>
+        <item quantity="other">Showing %1$d of %2$d records</item>
+    </plurals>
+    <plurals name="history_truncated_more_notice">
+        <item quantity="one">Showing %1$d matching record; more available</item>
+        <item quantity="other">Showing %1$d matching records; more available</item>
+    </plurals>
+    <plurals name="history_truncated_cap_notice">
+        <item quantity="one">Showing the newest %1$d matching record. Refine your search or filter to narrow results.</item>
+        <item quantity="other">Showing the newest %1$d matching records. Refine your search or filter to narrow results.</item>
     </plurals>
     <plurals name="sync_pulled_count">
         <item quantity="one">Synced %1$d new SMS</item>

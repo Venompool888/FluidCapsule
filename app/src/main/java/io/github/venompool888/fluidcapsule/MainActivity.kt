@@ -5,7 +5,7 @@ import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
 import io.github.venompool888.fluidcapsule.ui.motion.applyNativeRefreshRate
@@ -30,12 +30,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -60,14 +56,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.venompool888.fluidcapsule.history.HistoryTransferAction
 import io.github.venompool888.fluidcapsule.history.HistoryTransferState
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryTransfer
+import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
 import io.github.venompool888.fluidcapsule.publisher.NotificationFactory
 import io.github.venompool888.fluidcapsule.rules.VerifiedManifest
 import io.github.venompool888.fluidcapsule.settings.activeLocale
@@ -89,8 +88,6 @@ import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
 import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
-import io.github.venompool888.fluidcapsule.ui.theme.configureEdgeToEdgeForTheme
-import io.github.venompool888.fluidcapsule.ui.theme.isDarkThemeForContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
@@ -185,7 +182,16 @@ class MainActivity : ComponentActivity() {
         NotificationFactory.ensureChannels(this)
         title = getString(R.string.app_name)
         window.applyNativeRefreshRate(this)
-        configureEdgeToEdgeForTheme(this, isDarkThemeForContext(this))
+        if (savedInstanceState != null) {
+            pendingEnableKeepAliveAfterPermission =
+                savedInstanceState.getBoolean(KEY_PENDING_KEEP_ALIVE, false)
+            pendingEnableOtpOverlayAfterPermission =
+                savedInstanceState.getBoolean(KEY_PENDING_OTP_OVERLAY, false)
+            pendingGrantAfterShizukuPermission =
+                savedInstanceState.getBoolean(KEY_PENDING_SHIZUKU_GRANT, false)
+            showSensitiveAuthDialog =
+                savedInstanceState.getBoolean(KEY_SHOW_SENSITIVE_DIALOG, false)
+        }
         viewModel.restoreSavedState(savedInstanceState)
         refreshShizukuAvailability()
         Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener)
@@ -204,6 +210,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(KEY_PENDING_KEEP_ALIVE, pendingEnableKeepAliveAfterPermission)
+        outState.putBoolean(KEY_PENDING_OTP_OVERLAY, pendingEnableOtpOverlayAfterPermission)
+        outState.putBoolean(KEY_PENDING_SHIZUKU_GRANT, pendingGrantAfterShizukuPermission)
+        outState.putBoolean(KEY_SHOW_SENSITIVE_DIALOG, showSensitiveAuthDialog)
         viewModel.saveState(outState)
         super.onSaveInstanceState(outState)
     }
@@ -213,7 +223,11 @@ class MainActivity : ComponentActivity() {
         window.applyNativeRefreshRate(this)
         if (pendingEnableOtpOverlayAfterPermission) {
             pendingEnableOtpOverlayAfterPermission = false
-            if (Settings.canDrawOverlays(this)) {
+            val hasOverlayChannel = canEnableOtpOverlayDirectly(
+                accessibilityActive = KeepAliveAccessibilityService.activeInstance() != null,
+                canDrawOverlays = Settings.canDrawOverlays(this),
+            )
+            if (hasOverlayChannel) {
                 viewModel.setOtpOverlayEnabled(true)
                 showSnackbar(getString(R.string.snackbar_overlay_and_otp_enabled))
             } else {
@@ -234,23 +248,6 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun MainShell() {
         val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
-        val healthState by viewModel.healthState.collectAsStateWithLifecycle()
-        val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
-        val appsState by viewModel.appsCatalog.state.collectAsStateWithLifecycle()
-        val ruleState by viewModel.ruleState.collectAsStateWithLifecycle()
-        val syncSummary by viewModel.syncSummary.collectAsStateWithLifecycle()
-        val testDownloadRunning by viewModel.testDownloadRunning.collectAsStateWithLifecycle()
-        val settingsPermissionsFocusRequest by viewModel.settingsPermissionsFocusRequest.collectAsStateWithLifecycle()
-        val historyState by viewModel.historyState.collectAsStateWithLifecycle()
-        val transferState by viewModel.historyTransferState.collectAsStateWithLifecycle()
-        val rawDiagnostics by viewModel.rawDiagnosticsText.collectAsStateWithLifecycle()
-        val appVersionName = remember {
-            runCatching { packageManager.getPackageInfo(packageName, 0).versionName }
-                .getOrNull()
-                .orEmpty()
-                .ifBlank { BuildConfig.VERSION_NAME }
-        }
-
         val snackbarHostState = remember { SnackbarHostState() }
         val coroutineScope = rememberCoroutineScope()
         val showMessage: (String) -> Unit = remember(snackbarHostState, coroutineScope) {
@@ -291,12 +288,6 @@ class MainActivity : ComponentActivity() {
                     ) {
                         MainTab.entries.forEach { tab ->
                             val selected = currentTab == tab
-                            val icon = when (tab) {
-                                MainTab.OVERVIEW -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                                MainTab.APPS_AND_RULES -> if (selected) Icons.Filled.Apps else Icons.Outlined.Apps
-                                MainTab.HISTORY -> if (selected) Icons.Filled.History else Icons.Outlined.History
-                                MainTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
-                            }
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
@@ -306,10 +297,26 @@ class MainActivity : ComponentActivity() {
                                     viewModel.selectTab(tab)
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                    )
+                                    when (tab) {
+                                        MainTab.OVERVIEW -> Icon(
+                                            imageVector = if (selected) Icons.Filled.Home else Icons.Outlined.Home,
+                                            contentDescription = null,
+                                        )
+                                        MainTab.APPS_AND_RULES -> Icon(
+                                            painter = painterResource(
+                                                if (selected) R.drawable.ic_apps else R.drawable.ic_apps_outlined,
+                                            ),
+                                            contentDescription = null,
+                                        )
+                                        MainTab.HISTORY -> Icon(
+                                            painter = painterResource(R.drawable.ic_history),
+                                            contentDescription = null,
+                                        )
+                                        MainTab.SETTINGS -> Icon(
+                                            imageVector = if (selected) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                            contentDescription = null,
+                                        )
+                                    }
                                 },
                                 label = {
                                     Text(
@@ -346,180 +353,280 @@ class MainActivity : ComponentActivity() {
                 label = "main_tab_transition",
             ) { tab ->
                 when (tab) {
-                    MainTab.OVERVIEW -> OverviewScreen(
-                        healthState = healthState,
-                        settingsState = settingsState,
-                        appsState = appsState,
-                        historyState = historyState,
-                        ruleState = ruleState,
-                        syncSummary = syncSummary,
-                        testDownloadRunning = testDownloadRunning,
-                        bottomContentPadding = bottomPadding,
-                        onNavigateTab = viewModel::selectTab,
-                        onNavigateToSettingsPermissions = viewModel::navigateToSettingsPermissions,
-                        onOpenSyncSettings = {
-                            startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
-                        },
-                        onPublishTestOtp = { showMessage(viewModel.publishTestOtp()) },
-                        onToggleTestDownload = { showMessage(viewModel.toggleTestDownload()) },
+                    MainTab.OVERVIEW -> OverviewTabRoute(
+                        bottomPadding = bottomPadding,
+                        showMessage = showMessage,
                     )
-                    MainTab.APPS_AND_RULES -> AppsAndRulesScreen(
-                        appsState = appsState,
-                        ruleState = ruleState,
-                        bottomContentPadding = bottomPadding,
-                        onSearchQueryChange = viewModel.appsCatalog::setSearchQuery,
-                        onFilterChange = viewModel.appsCatalog::setFilter,
-                        onToggleApp = viewModel.appsCatalog::setAppEnabled,
-                        onRefreshAndSort = viewModel.appsCatalog::refreshAndSortApps,
-                        onToggleRuleSubscription = viewModel::setRuleSubscriptionEnabled,
-                        onCheckRuleUpdates = { viewModel.checkRuleUpdates(force = true) },
-                        onInstallAvailableRule = {
-                            ruleState.availableManifest?.let(viewModel::installRuleUpdate)
-                        },
-                        onRestoreBuiltInRules = viewModel::restoreBuiltInRules,
+                    MainTab.APPS_AND_RULES -> AppsAndRulesTabRoute(
+                        bottomPadding = bottomPadding,
                     )
-                    MainTab.HISTORY -> HistoryScreen(
-                        historyState = historyState,
-                        transferState = transferState,
-                        bottomContentPadding = bottomPadding,
-                        onSearchQueryChange = viewModel::setHistorySearchQuery,
-                        onDecisionFilterChange = viewModel::setHistoryDecisionFilter,
-                        onSortModeChange = viewModel::setHistorySortMode,
-                        onTogglePrivacyBlur = viewModel::togglePrivacyBlur,
-                        onToggleAppGroup = viewModel::toggleAppGroupExpanded,
-                        onTogglePackageRecordHistory = { pkg, enabled ->
-                            showMessage(viewModel.setPackageRecordHistory(pkg, enabled))
-                        },
-                        onCopyOtp = { code ->
-                            showMessage(
-                                viewModel.copyTextToClipboard(
-                                    getString(R.string.clipboard_label_otp),
-                                    code,
-                                    sensitive = true,
-                                ),
-                            )
-                        },
-                        onCopyBody = { body ->
-                            showMessage(
-                                viewModel.copyTextToClipboard(
-                                    getString(R.string.clipboard_label_notification_body),
-                                    body,
-                                    sensitive = false,
-                                ),
-                            )
-                        },
-                        onDeleteEntry = { id -> viewModel.deleteHistoryEntry(id, showMessage) },
-                        onDeletePackage = { pkg -> viewModel.deleteHistoryPackage(pkg, showMessage) },
-                        onClearAllHistory = { viewModel.clearAllHistory(showMessage) },
-                        onToggleRecording = { enabled ->
-                            showMessage(viewModel.setNotificationHistoryEnabled(enabled))
-                        },
-                        onChangeRetentionPolicy = { policy ->
-                            viewModel.setRetentionPolicy(policy, showMessage)
-                        },
-                        onExportHistory = { pickHistoryDocument(HistoryTransferAction.EXPORT, showMessage) },
-                        onImportHistory = { pickHistoryDocument(HistoryTransferAction.IMPORT, showMessage) },
-                        onBlockedActionMessage = showMessage,
+                    MainTab.HISTORY -> HistoryTabRoute(
+                        bottomPadding = bottomPadding,
+                        showMessage = showMessage,
                     )
-                    MainTab.SETTINGS -> SettingsScreen(
-                        settingsState = settingsState,
-                        healthState = healthState,
-                        syncSummary = syncSummary,
-                        rawDiagnosticsText = rawDiagnostics,
-                        appVersionName = appVersionName,
-                        shizukuAvailability = shizukuAvailability,
-                        shizukuGrantInProgress = shizukuGrantInProgress,
-                        focusPermissionsRequestId = settingsPermissionsFocusRequest,
-                        bottomContentPadding = bottomPadding,
-                        onSelectAppLanguage = viewModel::setAppLanguage,
-                        onSelectThemeMode = viewModel::setThemeMode,
-                        onSelectCapsuleSkin = viewModel::setCapsuleSkin,
-                        onToggleDynamicColor = viewModel::setDynamicColorEnabled,
-                        onCapsuleDurationChange = { minutes ->
-                            viewModel.setCapsuleDurationMinutes(minutes)
-                            showMessage(getString(R.string.snackbar_duration_updated, minutes))
-                        },
-                        onToggleShowOtpDirectly = { checked ->
-                            viewModel.setShowOtpDirectly(checked)
-                            showMessage(
-                                getString(
-                                    if (checked) R.string.snackbar_show_otp_on else R.string.snackbar_show_otp_off,
-                                ),
-                            )
-                        },
-                        onToggleOtpOverlay = { checked ->
-                            handleOtpOverlayToggle(checked, showMessage)
-                        },
-                        onToggleDownloadCapsule = { checked ->
-                            viewModel.setDownloadCapsuleEnabled(checked)
-                            showMessage(
-                                getString(
-                                    if (checked) {
-                                        R.string.snackbar_download_capsule_on
-                                    } else {
-                                        R.string.snackbar_download_capsule_off
-                                    },
-                                ),
-                            )
-                        },
-                        onSelectDownloadRingMode = { mode ->
-                            viewModel.setDownloadRingMode(mode)
-                        },
-                        onToggleMaskClipboard = { checked ->
-                            viewModel.setMaskOtpClipboardPreview(checked)
-                            showMessage(
-                                getString(
-                                    if (checked) {
-                                        R.string.snackbar_mask_clipboard_on
-                                    } else {
-                                        R.string.snackbar_mask_clipboard_off
-                                    },
-                                ),
-                            )
-                        },
-                        onToggleShowWhitelistContent = { checked ->
-                            viewModel.setShowWhitelistContent(checked)
-                            showMessage(
-                                getString(
-                                    if (checked) {
-                                        R.string.snackbar_whitelist_content_on
-                                    } else {
-                                        R.string.snackbar_whitelist_content_off
-                                    },
-                                ),
-                            )
-                        },
-                        onOpenSyncSettings = {
-                            startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
-                        },
-                        onToggleKeepAlive = { enabled ->
-                            handleKeepAliveToggle(enabled, showMessage)
-                        },
-                        onRequestPostNotificationsOrOpenSettings = ::requestNotificationPermissionOrOpenSettings,
-                        onOpenSensitiveNotificationAuth = {
-                            refreshShizukuAvailability()
-                            showSensitiveAuthDialog = true
-                        },
-                        onOpenPromotionSettings = { openPromotionSettingsSafely(showMessage) },
-                        onRefreshDiagnostics = {
-                            viewModel.refreshHealth()
-                            viewModel.refreshSyncSummary()
-                            refreshShizukuAvailability()
-                            showMessage(getString(R.string.snackbar_diagnostics_refreshed))
-                        },
-                        onOpenGitHubRepository = { openGitHubRepository(showMessage) },
+                    MainTab.SETTINGS -> SettingsTabRoute(
+                        bottomPadding = bottomPadding,
+                        showMessage = showMessage,
                     )
                 }
             }
         }
 
+        HistoryTransferDialogHost()
+        RuleUpdateDialogHost()
+        if (showSensitiveAuthDialog) {
+            SensitiveAuthDialogHost(showMessage = showMessage)
+        }
+    }
+
+    @Composable
+    private fun OverviewTabRoute(
+        bottomPadding: Dp,
+        showMessage: (String) -> Unit,
+    ) {
+        val healthState by viewModel.healthState.collectAsStateWithLifecycle()
+        val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
+        val appsState by viewModel.appsCatalog.state.collectAsStateWithLifecycle()
+        val historyState by viewModel.historyState.collectAsStateWithLifecycle()
+        val ruleState by viewModel.ruleState.collectAsStateWithLifecycle()
+        val syncSummary by viewModel.syncSummary.collectAsStateWithLifecycle()
+        val testDownloadRunning by viewModel.testDownloadRunning.collectAsStateWithLifecycle()
+
+        OverviewScreen(
+            healthState = healthState,
+            settingsState = settingsState,
+            appsState = appsState,
+            historyState = historyState,
+            ruleState = ruleState,
+            syncSummary = syncSummary,
+            testDownloadRunning = testDownloadRunning,
+            bottomContentPadding = bottomPadding,
+            onNavigateTab = viewModel::selectTab,
+            onNavigateToSettingsPermissions = viewModel::navigateToSettingsPermissions,
+            onOpenAppInfo = {
+                if (!SystemHealthChecker.openAppDetailsSettings(this@MainActivity)) {
+                    showMessage(getString(R.string.snackbar_open_app_details_failed))
+                }
+            },
+            onOpenNotificationListener = {
+                if (!SystemHealthChecker.openNotificationListenerSettings(this@MainActivity)) {
+                    showMessage(getString(R.string.snackbar_open_settings_failed))
+                }
+            },
+            onRequestPostNotifications = ::requestNotificationPermissionOrOpenSettings,
+            onOpenSensitiveAuth = {
+                refreshShizukuAvailability()
+                showSensitiveAuthDialog = true
+            },
+            onOpenPromotionSettings = { openPromotionSettingsSafely(showMessage) },
+            onOpenBatteryOptimization = {
+                if (!SystemHealthChecker.openBatteryOptimizationSettings(this@MainActivity)) {
+                    showMessage(getString(R.string.snackbar_open_settings_failed))
+                }
+            },
+            onOpenSyncSettings = {
+                startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
+            },
+            onPublishTestOtp = { showMessage(viewModel.publishTestOtp()) },
+            onToggleTestDownload = { showMessage(viewModel.toggleTestDownload()) },
+        )
+    }
+
+    @Composable
+    private fun AppsAndRulesTabRoute(
+        bottomPadding: Dp,
+    ) {
+        val appsState by viewModel.appsCatalog.state.collectAsStateWithLifecycle()
+        val ruleState by viewModel.ruleState.collectAsStateWithLifecycle()
+
+        AppsAndRulesScreen(
+            appsState = appsState,
+            ruleState = ruleState,
+            bottomContentPadding = bottomPadding,
+            onSearchQueryChange = viewModel.appsCatalog::setSearchQuery,
+            onFilterChange = viewModel.appsCatalog::setFilter,
+            onToggleApp = viewModel.appsCatalog::setAppEnabled,
+            onRefreshAndSort = viewModel.appsCatalog::refreshAndSortApps,
+            onToggleRuleSubscription = viewModel::setRuleSubscriptionEnabled,
+            onCheckRuleUpdates = { viewModel.checkRuleUpdates(force = true) },
+            onInstallAvailableRule = {
+                ruleState.availableManifest?.let(viewModel::installRuleUpdate)
+            },
+            onRestoreBuiltInRules = viewModel::restoreBuiltInRules,
+        )
+    }
+
+    @Composable
+    private fun HistoryTabRoute(
+        bottomPadding: Dp,
+        showMessage: (String) -> Unit,
+    ) {
+        val historyState by viewModel.historyState.collectAsStateWithLifecycle()
+        val transferState by viewModel.historyTransferState.collectAsStateWithLifecycle()
+
+        HistoryScreen(
+            historyState = historyState,
+            transferState = transferState,
+            bottomContentPadding = bottomPadding,
+            onSearchQueryChange = viewModel::setHistorySearchQuery,
+            onDecisionFilterChange = viewModel::setHistoryDecisionFilter,
+            onSortModeChange = viewModel::setHistorySortMode,
+            onTogglePrivacyBlur = viewModel::togglePrivacyBlur,
+            onToggleAppGroup = viewModel::toggleAppGroupExpanded,
+            onTogglePackageRecordHistory = { pkg, enabled ->
+                showMessage(viewModel.setPackageRecordHistory(pkg, enabled))
+            },
+            onCopyOtp = { code ->
+                showMessage(
+                    viewModel.copyTextToClipboard(
+                        getString(R.string.clipboard_label_otp),
+                        code,
+                        sensitive = true,
+                    ),
+                )
+            },
+            onCopyBody = { body ->
+                showMessage(
+                    viewModel.copyTextToClipboard(
+                        getString(R.string.clipboard_label_notification_body),
+                        body,
+                        sensitive = false,
+                    ),
+                )
+            },
+            onDeleteEntry = { id -> viewModel.deleteHistoryEntry(id, showMessage) },
+            onDeletePackage = { pkg -> viewModel.deleteHistoryPackage(pkg, showMessage) },
+            onClearAllHistory = { viewModel.clearAllHistory(showMessage) },
+            onToggleRecording = { enabled ->
+                showMessage(viewModel.setNotificationHistoryEnabled(enabled))
+            },
+            onChangeRetentionPolicy = { policy ->
+                viewModel.setRetentionPolicy(policy, showMessage)
+            },
+            onExportHistory = { pickHistoryDocument(HistoryTransferAction.EXPORT, showMessage) },
+            onImportHistory = { pickHistoryDocument(HistoryTransferAction.IMPORT, showMessage) },
+            onBlockedActionMessage = showMessage,
+            onLoadMoreHistory = viewModel::loadMoreHistory,
+            onLoadMoreGroupHistory = viewModel::loadMoreGroupHistory,
+        )
+    }
+
+    @Composable
+    private fun SettingsTabRoute(
+        bottomPadding: Dp,
+        showMessage: (String) -> Unit,
+    ) {
+        val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
+        val healthState by viewModel.healthState.collectAsStateWithLifecycle()
+        val syncSummary by viewModel.syncSummary.collectAsStateWithLifecycle()
+        val rawDiagnostics by viewModel.rawDiagnosticsText.collectAsStateWithLifecycle()
+        val settingsPermissionsFocusRequest by viewModel.settingsPermissionsFocusRequest.collectAsStateWithLifecycle()
+
+        SettingsScreen(
+            settingsState = settingsState,
+            healthState = healthState,
+            syncSummary = syncSummary,
+            rawDiagnosticsText = rawDiagnostics,
+            appVersionName = BuildConfig.VERSION_NAME,
+            shizukuAvailability = shizukuAvailability,
+            shizukuGrantInProgress = shizukuGrantInProgress,
+            focusPermissionsRequestId = settingsPermissionsFocusRequest,
+            bottomContentPadding = bottomPadding,
+            onSelectAppLanguage = viewModel::setAppLanguage,
+            onSelectThemeMode = viewModel::setThemeMode,
+            onSelectCapsuleSkin = viewModel::setCapsuleSkin,
+            onToggleDynamicColor = viewModel::setDynamicColorEnabled,
+            onCapsuleDurationChange = { minutes ->
+                viewModel.setCapsuleDurationMinutes(minutes)
+                showMessage(getString(R.string.snackbar_duration_updated, minutes))
+            },
+            onToggleShowOtpDirectly = { checked ->
+                viewModel.setShowOtpDirectly(checked)
+                showMessage(
+                    getString(
+                        if (checked) R.string.snackbar_show_otp_on else R.string.snackbar_show_otp_off,
+                    ),
+                )
+            },
+            onToggleOtpOverlay = { checked ->
+                handleOtpOverlayToggle(checked, showMessage)
+            },
+            onToggleDownloadCapsule = { checked ->
+                viewModel.setDownloadCapsuleEnabled(checked)
+                showMessage(
+                    getString(
+                        if (checked) {
+                            R.string.snackbar_download_capsule_on
+                        } else {
+                            R.string.snackbar_download_capsule_off
+                        },
+                    ),
+                )
+            },
+            onSelectDownloadRingMode = { mode ->
+                viewModel.setDownloadRingMode(mode)
+            },
+            onToggleMaskClipboard = { checked ->
+                viewModel.setMaskOtpClipboardPreview(checked)
+                showMessage(
+                    getString(
+                        if (checked) {
+                            R.string.snackbar_mask_clipboard_on
+                        } else {
+                            R.string.snackbar_mask_clipboard_off
+                        },
+                    ),
+                )
+            },
+            onToggleShowWhitelistContent = { checked ->
+                viewModel.setShowWhitelistContent(checked)
+                showMessage(
+                    getString(
+                        if (checked) {
+                            R.string.snackbar_whitelist_content_on
+                        } else {
+                            R.string.snackbar_whitelist_content_off
+                        },
+                    ),
+                )
+            },
+            onOpenSyncSettings = {
+                startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
+            },
+            onToggleKeepAlive = { enabled ->
+                handleKeepAliveToggle(enabled, showMessage)
+            },
+            onRequestPostNotificationsOrOpenSettings = ::requestNotificationPermissionOrOpenSettings,
+            onOpenSensitiveNotificationAuth = {
+                refreshShizukuAvailability()
+                showSensitiveAuthDialog = true
+            },
+            onOpenPromotionSettings = { openPromotionSettingsSafely(showMessage) },
+            onRefreshDiagnostics = {
+                viewModel.refreshHealth()
+                viewModel.refreshSyncSummary()
+                refreshShizukuAvailability()
+                showMessage(getString(R.string.snackbar_diagnostics_refreshed))
+            },
+            onOpenGitHubRepository = { openGitHubRepository(showMessage) },
+            onShowMessage = showMessage,
+        )
+    }
+
+    @Composable
+    private fun HistoryTransferDialogHost() {
+        val transferState by viewModel.historyTransferState.collectAsStateWithLifecycle()
         HistoryTransferDialogs(
             transferState = transferState,
             onConfirmImport = { includeExpired -> viewModel.historyTransfer.confirmImport(includeExpired) },
             onCancelPreview = { viewModel.historyTransfer.cancelPreview() },
             onAcknowledgeResult = { viewModel.historyTransfer.acknowledgeResult() },
         )
+    }
 
+    @Composable
+    private fun RuleUpdateDialogHost() {
+        val ruleState by viewModel.ruleState.collectAsStateWithLifecycle()
         ruleState.pendingUpdateDialog?.let { manifest ->
             RuleUpdatePromptDialog(
                 manifest = manifest,
@@ -527,53 +634,55 @@ class MainActivity : ComponentActivity() {
                 onDismiss = viewModel::dismissRuleUpdateDialog,
             )
         }
+    }
 
-        if (showSensitiveAuthDialog) {
-            SensitiveNotificationAuthDialog(
-                sensitiveGranted = healthState.sensitiveNotificationsGranted,
-                shizukuAvailability = shizukuAvailability,
-                shizukuGrantInProgress = shizukuGrantInProgress,
-                onGrantViaShizuku = ::handleShizukuSensitiveGrant,
-                onOpenShizukuApp = {
-                    if (!SensitiveNotificationGrantManager.openShizukuApp(this)) {
-                        showMessage(getString(R.string.snackbar_shizuku_open_failed))
-                    }
-                },
-                onOpenShizukuWebsite = {
-                    if (!SensitiveNotificationGrantManager.openShizukuWebsite(this)) {
-                        showMessage(getString(R.string.snackbar_browser_not_found_shizuku))
-                    }
-                },
-                onCopyAdbCommand = { command ->
-                    viewModel.copyTextToClipboard(
-                        getString(R.string.clipboard_label_adb_command),
-                        command,
-                        sensitive = false,
-                    )
-                    showMessage(getString(R.string.snackbar_adb_command_copied))
-                },
-                onOpenDeveloperOptions = {
-                    if (!SystemHealthChecker.openDeveloperOptionsSettings(this)) {
-                        showMessage(getString(R.string.snackbar_open_settings_failed))
-                    }
-                },
-                onOpenAppDetails = {
-                    if (!SystemHealthChecker.openSensitiveNotificationSettings(this)) {
-                        showMessage(getString(R.string.snackbar_open_app_details_failed))
-                    }
-                },
-                onRefreshStatus = {
-                    viewModel.refreshHealth()
-                    refreshShizukuAvailability()
-                    showMessage(getString(R.string.snackbar_permissions_shizuku_refreshed))
-                },
-                onDismiss = {
-                    if (!shizukuGrantInProgress) {
-                        showSensitiveAuthDialog = false
-                    }
-                },
-            )
-        }
+    @Composable
+    private fun SensitiveAuthDialogHost(showMessage: (String) -> Unit) {
+        val healthState by viewModel.healthState.collectAsStateWithLifecycle()
+        SensitiveNotificationAuthDialog(
+            sensitiveGranted = healthState.sensitiveNotificationsGranted,
+            shizukuAvailability = shizukuAvailability,
+            shizukuGrantInProgress = shizukuGrantInProgress,
+            onGrantViaShizuku = ::handleShizukuSensitiveGrant,
+            onOpenShizukuApp = {
+                if (!SensitiveNotificationGrantManager.openShizukuApp(this)) {
+                    showMessage(getString(R.string.snackbar_shizuku_open_failed))
+                }
+            },
+            onOpenShizukuWebsite = {
+                if (!SensitiveNotificationGrantManager.openShizukuWebsite(this)) {
+                    showMessage(getString(R.string.snackbar_browser_not_found_shizuku))
+                }
+            },
+            onCopyAdbCommand = { command ->
+                viewModel.copyTextToClipboard(
+                    getString(R.string.clipboard_label_adb_command),
+                    command,
+                    sensitive = false,
+                )
+                showMessage(getString(R.string.snackbar_adb_command_copied))
+            },
+            onOpenDeveloperOptions = {
+                if (!SystemHealthChecker.openDeveloperOptionsSettings(this)) {
+                    showMessage(getString(R.string.snackbar_open_settings_failed))
+                }
+            },
+            onOpenAppDetails = {
+                if (!SystemHealthChecker.openAppDetailsSettings(this)) {
+                    showMessage(getString(R.string.snackbar_open_app_details_failed))
+                }
+            },
+            onRefreshStatus = {
+                viewModel.refreshHealth()
+                refreshShizukuAvailability()
+                showMessage(getString(R.string.snackbar_permissions_shizuku_refreshed))
+            },
+            onDismiss = {
+                if (!shizukuGrantInProgress) {
+                    showSensitiveAuthDialog = false
+                }
+            },
+        )
     }
 
     override fun onDestroy() {
@@ -620,11 +729,11 @@ class MainActivity : ComponentActivity() {
                 if (outcome is SensitiveGrantOutcome.Granted && outcome.listenerRebound) {
                     delay(350L)
                 }
-                viewModel.refreshHealth()
+                val refreshedHealth = viewModel.refreshHealthSuspend()
                 refreshShizukuAvailability()
                 when (outcome) {
                     is SensitiveGrantOutcome.Granted -> {
-                        if (viewModel.healthState.value.sensitiveNotificationsGranted) {
+                        if (refreshedHealth.sensitiveNotificationsGranted) {
                             showSensitiveAuthDialog = false
                             showSnackbar(
                                 getString(
@@ -650,7 +759,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openGitHubRepository(showMessage: (String) -> Unit) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Venompool888/FluidCapsule"))
+        val intent = Intent(Intent.ACTION_VIEW, "https://github.com/Venompool888/FluidCapsule".toUri())
         try {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
@@ -696,7 +805,9 @@ class MainActivity : ComponentActivity() {
     private fun requestNotificationPermissionOrOpenSettings() {
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.areNotificationsEnabled()) {
-            SystemHealthChecker.openAppNotificationSettings(this)
+            if (!SystemHealthChecker.openAppNotificationSettings(this)) {
+                showSnackbar(getString(R.string.snackbar_notification_settings_unavailable))
+            }
             return
         }
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -704,7 +815,9 @@ class MainActivity : ComponentActivity() {
         ) {
             postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            SystemHealthChecker.openAppNotificationSettings(this)
+            if (!SystemHealthChecker.openAppNotificationSettings(this)) {
+                showSnackbar(getString(R.string.snackbar_notification_settings_unavailable))
+            }
         }
     }
 
@@ -719,8 +832,11 @@ class MainActivity : ComponentActivity() {
                     postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     showMessage(getString(R.string.snackbar_keepalive_need_permission))
                 } else {
-                    SystemHealthChecker.openAppNotificationSettings(this)
-                    showMessage(getString(R.string.snackbar_keepalive_allow_in_settings))
+                    if (SystemHealthChecker.openAppNotificationSettings(this)) {
+                        showMessage(getString(R.string.snackbar_keepalive_allow_in_settings))
+                    } else {
+                        showMessage(getString(R.string.snackbar_notification_settings_unavailable))
+                    }
                 }
                 return
             }
@@ -735,7 +851,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleOtpOverlayToggle(enabled: Boolean, showMessage: (String) -> Unit) {
-        if (enabled && !Settings.canDrawOverlays(this)) {
+        val hasOverlayChannel = canEnableOtpOverlayDirectly(
+            accessibilityActive = KeepAliveAccessibilityService.activeInstance() != null,
+            canDrawOverlays = Settings.canDrawOverlays(this),
+        )
+        if (enabled && !hasOverlayChannel) {
             pendingEnableOtpOverlayAfterPermission = true
             if (SystemHealthChecker.openOverlayPermissionSettings(this)) {
                 showMessage(getString(R.string.snackbar_otp_overlay_grant_prompt))
@@ -764,6 +884,18 @@ class MainActivity : ComponentActivity() {
                 showMessage(getString(R.string.snackbar_notification_settings_unavailable))
             }
         }
+    }
+
+    companion object {
+        private const val KEY_PENDING_KEEP_ALIVE = "main.pendingKeepAlive"
+        private const val KEY_PENDING_OTP_OVERLAY = "main.pendingOtpOverlay"
+        private const val KEY_PENDING_SHIZUKU_GRANT = "main.pendingShizukuGrant"
+        private const val KEY_SHOW_SENSITIVE_DIALOG = "main.showSensitiveDialog"
+
+        internal fun canEnableOtpOverlayDirectly(
+            accessibilityActive: Boolean,
+            canDrawOverlays: Boolean,
+        ): Boolean = accessibilityActive || canDrawOverlays
     }
 }
 

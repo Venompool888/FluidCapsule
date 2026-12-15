@@ -1,10 +1,17 @@
 package io.github.venompool888.fluidcapsule.ui.state
 
+import io.github.venompool888.fluidcapsule.MainActivity
 import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsSnapshot
 import io.github.venompool888.fluidcapsule.settings.AppRule
+import io.github.venompool888.fluidcapsule.ui.screens.ParsedOutcomeCategory
+import io.github.venompool888.fluidcapsule.ui.screens.PublishDetailCategory
+import io.github.venompool888.fluidcapsule.ui.screens.classifyParseOutcome
+import io.github.venompool888.fluidcapsule.ui.screens.classifyPublishDetail
+import io.github.venompool888.fluidcapsule.ui.screens.formatRecentSourceLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,5 +118,89 @@ class UiStateModelsTest {
         assertTrue(RuleSubscriptionUiState(checkInFlight = true).isBusy)
         assertTrue(RuleSubscriptionUiState(installInFlight = true).isBusy)
         assertTrue(RuleSubscriptionUiState(restoreInFlight = true).isBusy)
+    }
+
+    @Test
+    fun canEnableOtpOverlayDirectlyAllowsAccessibilityOnlyOrOverlayOnlyUsers() {
+        assertTrue(MainActivity.canEnableOtpOverlayDirectly(accessibilityActive = true, canDrawOverlays = false))
+        assertTrue(MainActivity.canEnableOtpOverlayDirectly(accessibilityActive = false, canDrawOverlays = true))
+        assertTrue(MainActivity.canEnableOtpOverlayDirectly(accessibilityActive = true, canDrawOverlays = true))
+        assertFalse(MainActivity.canEnableOtpOverlayDirectly(accessibilityActive = false, canDrawOverlays = false))
+    }
+
+    @Test
+    fun resolveDeviceOemHintCoversSamsungPixelColorOsAndGeneric() {
+        assertEquals(DeviceOemHint.SAMSUNG, SystemHealthChecker.resolveDeviceOemHint("samsung", "samsung"))
+        assertEquals(DeviceOemHint.PIXEL, SystemHealthChecker.resolveDeviceOemHint("Google", "google"))
+        assertEquals(DeviceOemHint.COLOROS, SystemHealthChecker.resolveDeviceOemHint("OPPO", "OPPO"))
+        assertEquals(DeviceOemHint.COLOROS, SystemHealthChecker.resolveDeviceOemHint("OnePlus", "OnePlus"))
+        assertEquals(DeviceOemHint.COLOROS, SystemHealthChecker.resolveDeviceOemHint("realme", "realme"))
+        assertEquals(DeviceOemHint.GENERIC, SystemHealthChecker.resolveDeviceOemHint("Xiaomi", "Redmi"))
+    }
+
+    @Test
+    fun overviewDiagnosticsClassifiersStripRawTelemetryTokens() {
+        val otpSuccess = classifyParseOutcome("OTP_SUCCESS_95")
+        assertEquals(ParsedOutcomeCategory.OTP_SUCCESS, otpSuccess.category)
+        assertEquals(95, otpSuccess.metricValue)
+
+        val otpAmbiguous = classifyParseOutcome("OTP_AMBIGUOUS_3")
+        assertEquals(ParsedOutcomeCategory.OTP_AMBIGUOUS, otpAmbiguous.category)
+        assertEquals(3, otpAmbiguous.metricValue)
+
+        val unknownOutcome = classifyParseOutcome("INTERNAL_DEBUG_TOKEN_42")
+        assertEquals(ParsedOutcomeCategory.OTHER, unknownOutcome.category)
+        assertNull(unknownOutcome.metricValue)
+
+        assertEquals(
+            PublishDetailCategory.CUTOUT_ISLAND,
+            classifyPublishDetail("mode=ACCESSIBILITY_ISLAND, deferredLiveUpdate=true"),
+        )
+        assertEquals(
+            PublishDetailCategory.OVERLAY_FALLBACK,
+            classifyPublishDetail("mode=OVERLAY_FALLBACK, deferredLiveUpdate=true"),
+        )
+        assertEquals(
+            PublishDetailCategory.DOWNLOAD_COMPLETED,
+            classifyPublishDetail("mode=ACCESSIBILITY_ISLAND, status=COMPLETED"),
+        )
+        assertEquals(
+            PublishDetailCategory.DOWNLOAD_FAILED,
+            classifyPublishDetail("mode=OVERLAY_FALLBACK, status=FAILED"),
+        )
+        assertEquals(
+            PublishDetailCategory.LIVE_UPDATE_PROMOTED,
+            classifyPublishDetail("promotable=true, allowed=true, quiet=false"),
+        )
+        assertEquals(
+            PublishDetailCategory.LIVE_UPDATE_QUIET,
+            classifyPublishDetail("promotable=true, allowed=true, quiet=true"),
+        )
+        assertEquals(
+            PublishDetailCategory.NONE,
+            classifyPublishDetail("posted"),
+        )
+        assertEquals(
+            PublishDetailCategory.NONE,
+            classifyPublishDetail("true"),
+        )
+
+        assertEquals("Gmail (com.google.android.gm)", formatRecentSourceLabel("com.google.android.gm", "Gmail", "None"))
+        assertEquals("com.google.android.gm", formatRecentSourceLabel("com.google.android.gm", "com.google.android.gm", "None"))
+        assertEquals("None", formatRecentSourceLabel(null, null, "None"))
+    }
+
+    @Test
+    fun emptyHealthAndDefaultHistoryUiStateHaveSafeInitialValues() {
+        assertEquals(0, SystemHealthState.EMPTY.coreReadyCount)
+        assertFalse(SystemHealthState.EMPTY.isAllCoreReady)
+        assertNull(SystemHealthState.EMPTY.lastNotificationAppLabel)
+
+        val history = HistoryUiState()
+        assertFalse(history.timelineHasMore)
+        assertFalse(history.timelineReachedHardCap)
+        assertFalse(history.isLoadingMore)
+        assertTrue(history.loadingGroupPackages.isEmpty())
+        assertTrue(history.groupHasMore.isEmpty())
     }
 }

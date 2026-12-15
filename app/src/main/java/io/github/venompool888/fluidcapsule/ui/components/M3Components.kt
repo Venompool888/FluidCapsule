@@ -1,7 +1,6 @@
 package io.github.venompool888.fluidcapsule.ui.components
 
 import android.graphics.drawable.AdaptiveIconDrawable
-import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -9,6 +8,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,9 +40,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +56,10 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
@@ -96,6 +101,7 @@ enum class StatusTone {
     NEUTRAL,
 }
 
+@Immutable
 data class RuleChipSpec(
     val label: String,
     val highlighted: Boolean = false,
@@ -104,10 +110,16 @@ data class RuleChipSpec(
 
 internal const val DEFAULT_APP_ICON_BITMAP_SIZE_PX = 160
 
+@Immutable
 internal data class CachedAppIcon(
     val bitmap: ImageBitmap,
     val isAdaptive: Boolean,
 )
+
+internal sealed interface AppIconCacheEntry {
+    data class Found(val icon: CachedAppIcon) : AppIconCacheEntry
+    data object Missing : AppIconCacheEntry
+}
 
 internal fun resolveAppIconBitmapDimensions(
     intrinsicWidth: Int,
@@ -132,12 +144,31 @@ internal fun resolveAppIconBitmapDimensions(
 }
 
 internal object AppIconCache {
-    private val cache = LruCache<String, CachedAppIcon>(96)
+    private const val MAX_ENTRIES = 128
 
-    fun get(packageName: String): CachedAppIcon? = synchronized(cache) { cache.get(packageName) }
+    private val cache = object : LinkedHashMap<String, AppIconCacheEntry>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AppIconCacheEntry>?): Boolean =
+            size > MAX_ENTRIES
+    }
 
-    fun put(packageName: String, icon: CachedAppIcon) {
-        synchronized(cache) { cache.put(packageName, icon) }
+    fun key(packageName: String, targetSizePx: Int): String = "$packageName@${targetSizePx.coerceIn(64, 256)}"
+
+    fun getEntry(packageName: String, targetSizePx: Int = DEFAULT_APP_ICON_BITMAP_SIZE_PX): AppIconCacheEntry? =
+        synchronized(cache) { cache[key(packageName, targetSizePx)] }
+
+    fun get(packageName: String, targetSizePx: Int = DEFAULT_APP_ICON_BITMAP_SIZE_PX): CachedAppIcon? =
+        (getEntry(packageName, targetSizePx) as? AppIconCacheEntry.Found)?.icon
+
+    fun put(packageName: String, icon: CachedAppIcon, targetSizePx: Int = DEFAULT_APP_ICON_BITMAP_SIZE_PX) {
+        synchronized(cache) { cache[key(packageName, targetSizePx)] = AppIconCacheEntry.Found(icon) }
+    }
+
+    fun putMissing(packageName: String, targetSizePx: Int = DEFAULT_APP_ICON_BITMAP_SIZE_PX) {
+        synchronized(cache) { cache[key(packageName, targetSizePx)] = AppIconCacheEntry.Missing }
+    }
+
+    internal fun clearForTest() {
+        synchronized(cache) { cache.clear() }
     }
 }
 
@@ -494,40 +525,46 @@ fun AppIconBadge(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     cornerRadius: Dp = 14.dp,
+    contentDescription: String? = null,
 ) {
     val context = LocalContext.current
-    var cachedIcon by remember(packageName) { mutableStateOf(AppIconCache.get(packageName)) }
-    var loadFinished by remember(packageName) {
-        mutableStateOf(cachedIcon != null || packageName.isBlank())
+    val density = LocalDensity.current
+    val targetPx = remember(size, density) {
+        with(density) { size.roundToPx() }.coerceIn(64, 256)
+    }
+    var cachedEntry by remember(packageName, targetPx) {
+        mutableStateOf(
+            if (packageName.isBlank()) AppIconCacheEntry.Missing else AppIconCache.getEntry(packageName, targetPx),
+        )
     }
 
-    LaunchedEffect(packageName) {
-        if (cachedIcon == null && packageName.isNotBlank()) {
-            try {
-                val loaded = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val drawable = context.packageManager.getApplicationIcon(packageName)
-                        val isAdaptive = drawable is AdaptiveIconDrawable
-                        val (width, height) = if (isAdaptive) {
-                            DEFAULT_APP_ICON_BITMAP_SIZE_PX to DEFAULT_APP_ICON_BITMAP_SIZE_PX
-                        } else {
-                            resolveAppIconBitmapDimensions(
-                                intrinsicWidth = drawable.intrinsicWidth,
-                                intrinsicHeight = drawable.intrinsicHeight,
-                            )
-                        }
-                        CachedAppIcon(
-                            bitmap = drawable.toBitmap(width = width, height = height).asImageBitmap(),
-                            isAdaptive = isAdaptive,
+    LaunchedEffect(packageName, targetPx) {
+        if (cachedEntry == null && packageName.isNotBlank()) {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val drawable = context.packageManager.getApplicationIcon(packageName)
+                    val isAdaptive = drawable is AdaptiveIconDrawable
+                    val (width, height) = if (isAdaptive) {
+                        targetPx to targetPx
+                    } else {
+                        resolveAppIconBitmapDimensions(
+                            intrinsicWidth = drawable.intrinsicWidth,
+                            intrinsicHeight = drawable.intrinsicHeight,
+                            targetSizePx = targetPx,
                         )
-                    }.getOrNull()
-                }
-                if (loaded != null) {
-                    AppIconCache.put(packageName, loaded)
-                    cachedIcon = loaded
-                }
-            } finally {
-                loadFinished = true
+                    }
+                    CachedAppIcon(
+                        bitmap = drawable.toBitmap(width = width, height = height).asImageBitmap(),
+                        isAdaptive = isAdaptive,
+                    )
+                }.getOrNull()
+            }
+            if (loaded != null) {
+                AppIconCache.put(packageName, loaded, targetPx)
+                cachedEntry = AppIconCacheEntry.Found(loaded)
+            } else {
+                AppIconCache.putMissing(packageName, targetPx)
+                cachedEntry = AppIconCacheEntry.Missing
             }
         }
     }
@@ -536,20 +573,23 @@ fun AppIconBadge(
     val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString()
         ?: packageName.trim().firstOrNull()?.uppercaseChar()?.toString()
         ?: "?"
-    val accessibleName = label.ifBlank { packageName }
-    val currentIcon = cachedIcon
+    val semanticsModifier = if (contentDescription != null) {
+        Modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        Modifier.clearAndSetSemantics {}
+    }
 
-    when {
-        currentIcon != null -> {
+    when (val entry = cachedEntry) {
+        is AppIconCacheEntry.Found -> {
             Box(
                 modifier = modifier.size(size),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    bitmap = currentIcon.bitmap,
-                    contentDescription = accessibleName,
+                    bitmap = entry.icon.bitmap,
+                    contentDescription = contentDescription,
                     contentScale = ContentScale.Fit,
-                    modifier = if (currentIcon.isAdaptive) {
+                    modifier = if (entry.icon.isAdaptive) {
                         Modifier.fillMaxSize()
                     } else {
                         Modifier
@@ -559,14 +599,14 @@ fun AppIconBadge(
                 )
             }
         }
-        !loadFinished -> {
+        null -> {
             Box(
                 modifier = modifier
                     .size(size)
-                    .semantics { contentDescription = accessibleName },
+                    .then(semanticsModifier),
             )
         }
-        else -> {
+        AppIconCacheEntry.Missing -> {
             Surface(
                 modifier = modifier.size(size),
                 shape = shape,
@@ -575,7 +615,7 @@ fun AppIconBadge(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .semantics { contentDescription = accessibleName },
+                        .then(semanticsModifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -590,12 +630,34 @@ fun AppIconBadge(
     }
 }
 
-/** Splits a formatted plural string around its trailing integer argument so RollingNumberText can animate the number. */
+/**
+ * Splits a formatted plural/template string around its trailing integer argument so
+ * [RollingNumberText] can animate the number. Supports both ASCII and non-Latin Unicode
+ * decimal numerals (e.g. Arabic-Indic, Persian, Devanagari) as well as negative signs.
+ */
 fun splitFormattedAroundNumber(formatted: String, number: Long): Pair<String, String> {
-    val token = number.toString()
-    val index = formatted.lastIndexOf(token)
-    if (index < 0) return "" to formatted
-    return formatted.substring(0, index) to formatted.substring(index + token.length)
+    val asciiToken = number.toString()
+    val directIndex = formatted.lastIndexOf(asciiToken)
+    if (directIndex >= 0) {
+        return formatted.substring(0, directIndex) to formatted.substring(directIndex + asciiToken.length)
+    }
+
+    // Fallback for locales that render non-Latin decimal digits (e.g., Arabic-Indic ٣, Devanagari ३).
+    val normalizedChars = CharArray(formatted.length) { idx ->
+        val ch = formatted[idx]
+        val digit = Character.digit(ch, 10)
+        when {
+            digit in 0..9 -> ('0'.code + digit).toChar()
+            ch == '\u2212' -> '-' // Unicode minus sign
+            else -> ch
+        }
+    }
+    val normalized = String(normalizedChars)
+    val unicodeIndex = normalized.lastIndexOf(asciiToken)
+    if (unicodeIndex >= 0) {
+        return formatted.substring(0, unicodeIndex) to formatted.substring(unicodeIndex + asciiToken.length)
+    }
+    return "" to formatted
 }
 
 @Composable
@@ -809,7 +871,7 @@ fun SettingSwitchRow(
     modifier: Modifier = Modifier,
     summary: String? = null,
     enabled: Boolean = true,
-    switchContentDescription: String = title,
+    switchContentDescription: String? = null,
 ) {
     val view = LocalView.current
     val rowInteraction = remember { MutableInteractionSource() }
@@ -817,17 +879,28 @@ fun SettingSwitchRow(
         view.performTickHaptic()
         onCheckedChange(newValue)
     }
+    val semanticsModifier = if (switchContentDescription != null) {
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = switchContentDescription
+        }
+    } else {
+        Modifier.semantics(mergeDescendants = true) {}
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
             .pressScale(rowInteraction, enabled = enabled)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
                 interactionSource = rowInteraction,
                 indication = LocalIndication.current,
-                enabled = enabled,
-            ) { onToggle(!checked) }
+                onValueChange = onToggle,
+            )
+            .then(semanticsModifier)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -853,11 +926,9 @@ fun SettingSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onToggle,
+            onCheckedChange = null,
             enabled = enabled,
-            modifier = Modifier.semantics {
-                contentDescription = switchContentDescription
-            },
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }
@@ -911,9 +982,12 @@ fun RuleSandboxCard(
 ) {
     val context = LocalContext.current
     val locale = context.activeLocale()
-    val activeRulePack = rulePack ?: remember(context) {
-        runCatching { RuleRuntime.current(context) }.getOrDefault(RulePack.EMPTY)
+    val loadedRulePack by produceState(initialValue = rulePack ?: RulePack.EMPTY, context, rulePack) {
+        value = rulePack ?: withContext(Dispatchers.IO) {
+            runCatching { RuleRuntime.current(context) }.getOrDefault(RulePack.EMPTY)
+        }
     }
+    val activeRulePack = rulePack ?: loadedRulePack
     val evaluation = remember(sampleText, rule, otpOnly, activeRulePack, locale) {
         RuleSandboxEvaluator.evaluate(
             sampleText = sampleText,

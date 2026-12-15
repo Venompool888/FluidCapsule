@@ -12,12 +12,23 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import androidx.compose.runtime.Immutable
+import androidx.core.net.toUri
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsSnapshot
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsStore
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
 import io.github.venompool888.fluidcapsule.notification.CapsuleNotificationListenerService
 import io.github.venompool888.fluidcapsule.settings.UserSettings
+import java.util.Locale
 
+enum class DeviceOemHint {
+    SAMSUNG,
+    PIXEL,
+    COLOROS,
+    GENERIC,
+}
+
+@Immutable
 data class SystemHealthState(
     val notificationListenerEnabled: Boolean,
     val listenerConnected: Boolean,
@@ -30,6 +41,7 @@ data class SystemHealthState(
     val keepAliveRequested: Boolean,
     val overlayPermissionGranted: Boolean = false,
     val diagnostics: DiagnosticsSnapshot,
+    val lastNotificationAppLabel: String? = null,
 ) {
     val listenerReady: Boolean
         get() = notificationListenerEnabled && listenerConnected
@@ -51,6 +63,33 @@ data class SystemHealthState(
 
     companion object {
         const val CORE_CHECK_COUNT = 5
+
+        val EMPTY = SystemHealthState(
+            notificationListenerEnabled = false,
+            listenerConnected = false,
+            postNotificationsGranted = false,
+            sensitiveNotificationsGranted = false,
+            promotedNotificationsAllowed = false,
+            batteryOptimizationIgnored = false,
+            accessibilityKeepAliveEnabled = false,
+            accessibilityConnected = false,
+            keepAliveRequested = false,
+            overlayPermissionGranted = false,
+            diagnostics = DiagnosticsSnapshot(
+                listenerConnected = false,
+                listenerChangedAt = 0L,
+                lastNotificationPackage = null,
+                lastNotificationAt = 0L,
+                lastParseOutcome = null,
+                lastParseAt = 0L,
+                lastPublisher = null,
+                lastPublishDetail = null,
+                lastPublishAt = 0L,
+                accessibilityConnected = false,
+                accessibilityChangedAt = 0L,
+            ),
+            lastNotificationAppLabel = null,
+        )
     }
 }
 
@@ -105,6 +144,12 @@ object SystemHealthChecker {
         }
         val batteryIgnored = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
         val overlayGranted = Settings.canDrawOverlays(context)
+        val lastAppLabel = diagnostics.lastNotificationPackage?.let { pkg ->
+            runCatching {
+                val info = context.packageManager.getApplicationInfo(pkg, 0)
+                context.packageManager.getApplicationLabel(info).toString().trim().takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        }
 
         return SystemHealthState(
             notificationListenerEnabled = listenerEnabled,
@@ -118,8 +163,29 @@ object SystemHealthChecker {
             keepAliveRequested = UserSettings.keepAliveEnabled(context),
             overlayPermissionGranted = overlayGranted,
             diagnostics = diagnostics,
+            lastNotificationAppLabel = lastAppLabel,
         )
     }
+
+    fun resolveDeviceOemHint(
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        brand: String = Build.BRAND.orEmpty(),
+    ): DeviceOemHint {
+        val combined = "$manufacturer $brand".lowercase(Locale.ROOT)
+        return when {
+            "samsung" in combined -> DeviceOemHint.SAMSUNG
+            "google" in combined || "pixel" in combined -> DeviceOemHint.PIXEL
+            "oppo" in combined || "oneplus" in combined || "realme" in combined -> DeviceOemHint.COLOROS
+            else -> DeviceOemHint.GENERIC
+        }
+    }
+
+    fun openAppDetailsSettings(context: Context): Boolean =
+        startActivitySafely(
+            context,
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.fromParts("package", context.packageName, null)),
+        )
 
     fun openNotificationListenerSettings(context: Context): Boolean =
         startActivitySafely(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -146,7 +212,7 @@ object SystemHealthChecker {
     fun openPromotionSettingsSafely(context: Context): PromotionSettingsLaunchResult {
         if (Build.VERSION.SDK_INT >= 36) {
             val promotionIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                .setData(Uri.parse("package:${context.packageName}"))
+                .setData("package:${context.packageName}".toUri())
             if (startActivitySafely(context, promotionIntent)) {
                 return PromotionSettingsLaunchResult.OpenedPromotionSettings
             }
@@ -168,7 +234,7 @@ object SystemHealthChecker {
             context,
             Intent(
                 Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:${context.packageName}"),
+                "package:${context.packageName}".toUri(),
             ),
         ) || startActivitySafely(
             context,
@@ -183,7 +249,7 @@ object SystemHealthChecker {
             context,
             Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:${context.packageName}"),
+                "package:${context.packageName}".toUri(),
             ),
         ) || startActivitySafely(context, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
 

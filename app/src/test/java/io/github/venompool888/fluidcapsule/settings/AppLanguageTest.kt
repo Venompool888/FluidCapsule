@@ -51,4 +51,13 @@ class AppLanguageTest {
         assertEquals("дня", pickRussianPlural(24L, "день", "дня", "дней"))
         assertEquals("дней", pickRussianPlural(14L, "день", "дня", "дней"))
     }
+
+    @Test
+    fun resolveChannelLocaleTagPrefersExplicitOverrideAndFallsBackToSystem() {
+        assertEquals("zh", AppLanguage.resolveChannelLocaleTag(AppLanguage.CHINESE, "en-US"))
+        assertEquals("ru", AppLanguage.resolveChannelLocaleTag(AppLanguage.RUSSIAN, "zh-CN"))
+        assertEquals("en", AppLanguage.resolveChannelLocaleTag(AppLanguage.ENGLISH, "ru-RU"))
+        assertEquals("zh-CN", AppLanguage.resolveChannelLocaleTag(AppLanguage.SYSTEM, " zh-CN "))
+        assertEquals(null, AppLanguage.resolveChannelLocaleTag(AppLanguage.SYSTEM, "   "))
+    }
 }

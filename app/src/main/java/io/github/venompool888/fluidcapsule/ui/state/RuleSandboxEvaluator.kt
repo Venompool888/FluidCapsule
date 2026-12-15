@@ -1,6 +1,7 @@
 package io.github.venompool888.fluidcapsule.ui.state
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import io.github.venompool888.fluidcapsule.parser.OtpParseResult
 import io.github.venompool888.fluidcapsule.parser.OtpParser
 import io.github.venompool888.fluidcapsule.parser.VerificationLinkParser
@@ -12,6 +13,7 @@ import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import java.util.Locale
 
+@Immutable
 sealed interface SandboxResult {
     val message: String
 

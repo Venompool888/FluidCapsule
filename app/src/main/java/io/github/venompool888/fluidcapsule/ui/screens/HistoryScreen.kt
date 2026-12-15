@@ -20,11 +20,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -33,23 +39,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SettingsBackupRestore
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -84,12 +84,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -150,11 +154,15 @@ fun HistoryScreen(
     onExportHistory: () -> Unit,
     onImportHistory: () -> Unit,
     onBlockedActionMessage: (String) -> Unit,
+    onLoadMoreHistory: () -> Unit = {},
+    onLoadMoreGroupHistory: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
+    val layoutDirection = LocalLayoutDirection.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val horizontalInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
     val busyRetryMessage = stringResource(R.string.history_busy_retry)
 
     var showManageSheet by remember { mutableStateOf(false) }
@@ -166,10 +174,11 @@ fun HistoryScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .testTag("history_list"),
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
+            start = horizontalInsets.calculateStartPadding(layoutDirection) + 16.dp,
+            end = horizontalInsets.calculateEndPadding(layoutDirection) + 16.dp,
             top = statusBarTop + 12.dp,
             bottom = bottomContentPadding + 20.dp,
         ),
@@ -245,6 +254,13 @@ fun HistoryScreen(
                             R.string.history_privacy_enable_desc
                         },
                     )
+                    val blurStateDesc = stringResource(
+                        if (historyState.privacyBlurEnabled) {
+                            R.string.history_privacy_on_desc
+                        } else {
+                            R.string.history_privacy_off_desc
+                        },
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -256,19 +272,22 @@ fun HistoryScreen(
                             },
                             modifier = Modifier.semantics {
                                 contentDescription = blurToggleDesc
+                                stateDescription = blurStateDesc
                             },
                         ) {
-                            Icon(
-                                imageVector = if (historyState.privacyBlurEnabled) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                contentDescription = stringResource(
-                                    if (historyState.privacyBlurEnabled) {
-                                        R.string.history_privacy_on_desc
-                                    } else {
-                                        R.string.history_privacy_off_desc
-                                    },
-                                ),
-                                tint = if (historyState.privacyBlurEnabled) scheme.primary else scheme.onSurfaceVariant,
-                            )
+                            if (historyState.privacyBlurEnabled) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_lock_open),
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         FilledTonalButton(
                             onClick = { showManageSheet = true },
@@ -279,7 +298,7 @@ fun HistoryScreen(
                                 .testTag("history_manage_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SettingsBackupRestore,
+                                painter = painterResource(R.drawable.ic_settings_backup_restore),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -345,10 +364,18 @@ fun HistoryScreen(
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
                             label = {
                                 if (showAppCount) {
+                                    val (appsPrefix, appsSuffix) = splitFormattedAroundNumber(
+                                        pluralStringResource(
+                                            R.plurals.history_sort_apps_count,
+                                            historyState.appGroups.size,
+                                            historyState.appGroups.size,
+                                        ),
+                                        historyState.appGroups.size.toLong(),
+                                    )
                                     RollingNumberText(
                                         number = historyState.appGroups.size,
-                                        prefix = stringResource(R.string.history_sort_apps_prefix),
-                                        suffix = stringResource(R.string.history_sort_apps_suffix),
+                                        prefix = appsPrefix,
+                                        suffix = appsSuffix,
                                         maxLines = 1,
                                     )
                                 } else {
@@ -411,10 +438,31 @@ fun HistoryScreen(
             }
         }
 
+        item(key = "history_loading_bar") {
+            val hasVisibleItems = if (historyState.sortMode == HistorySortMode.TIME) {
+                historyState.timelineEntries.isNotEmpty()
+            } else {
+                historyState.appGroups.isNotEmpty()
+            }
+            AnimatedVisibility(
+                visible = historyState.isLoading && hasVisibleItems,
+                enter = Motion.expandVerticalEnter(reducedMotion),
+                exit = Motion.shrinkVerticalExit(reducedMotion),
+            ) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+
         if (historyState.sortMode == HistorySortMode.TIME) {
             if (historyState.timelineEntries.isEmpty()) {
-                item(key = "history_empty_timeline") {
-                    HistoryEmptyPlaceholder(hasTotal = historyState.totalCount > 0L)
+                if (historyState.isLoading) {
+                    item(key = "history_loading_timeline") {
+                        HistoryLoadingPlaceholder()
+                    }
+                } else {
+                    item(key = "history_empty_timeline") {
+                        HistoryEmptyPlaceholder(hasTotal = historyState.totalCount > 0L)
+                    }
                 }
             } else {
                 items(
@@ -435,54 +483,142 @@ fun HistoryScreen(
                         ),
                     )
                 }
+                if (historyState.timelineHasMore || historyState.timelineReachedHardCap) {
+                    item(key = "history_timeline_footer") {
+                        HistoryPaginationFooter(
+                            shownCount = historyState.timelineEntries.size,
+                            totalCount = if (historyState.searchQuery.isBlank() &&
+                                historyState.decisionFilter == HistoryDecisionFilter.ALL
+                            ) {
+                                historyState.totalCount
+                            } else {
+                                null
+                            },
+                            reachedHardCap = historyState.timelineReachedHardCap,
+                            isLoadingMore = historyState.isLoadingMore,
+                            onLoadMore = onLoadMoreHistory,
+                        )
+                    }
+                }
             }
         } else {
             if (historyState.appGroups.isEmpty()) {
-                item(key = "history_empty_groups") {
-                    HistoryEmptyPlaceholder(hasTotal = historyState.totalCount > 0L)
+                if (historyState.isLoading) {
+                    item(key = "history_loading_groups") {
+                        HistoryLoadingPlaceholder()
+                    }
+                } else {
+                    item(key = "history_empty_groups") {
+                        HistoryEmptyPlaceholder(hasTotal = historyState.totalCount > 0L)
+                    }
                 }
             } else {
-                items(
-                    items = historyState.appGroups,
-                    key = { "group:${it.sourcePackage}" },
-                ) { group ->
-                    val expanded = group.sourcePackage in historyState.expandedPackages
-                    val entries = historyState.expandedGroupEntries[group.sourcePackage].orEmpty()
-                    val recordingPackage = historyState.packageRecordHistory[group.sourcePackage] ?: true
-                    AppGroupHistoryCard(
-                        group = group,
-                        expanded = expanded,
-                        entries = entries,
-                        entryOtps = historyState.entryOtps,
-                        blurred = historyState.privacyBlurEnabled,
-                        recordingPackage = recordingPackage,
-                        onToggleExpand = { onToggleAppGroup(group.sourcePackage) },
-                        onEditRule = {
-                            context.startActivity(
-                                Intent(context, AppRuleActivity::class.java).apply {
-                                    putExtra(AppRuleActivity.EXTRA_PACKAGE, group.sourcePackage)
-                                    putExtra(AppRuleActivity.EXTRA_LABEL, group.sourceLabel)
-                                },
-                            )
-                        },
-                        onToggleRecordPackage = {
-                            onTogglePackageRecordHistory(group.sourcePackage, !recordingPackage)
-                        },
-                        onRequestDeletePackage = {
-                            if (transferState != HistoryTransferState.Idle) {
-                                onBlockedActionMessage(busyRetryMessage)
-                            } else {
-                                pendingDeleteGroup = group
+                historyState.appGroups.forEach { group ->
+                    val pkg = group.sourcePackage
+                    val expanded = pkg in historyState.expandedPackages
+                    val groupLoading = pkg in historyState.loadingGroupPackages
+                    val entries = historyState.expandedGroupEntries[pkg].orEmpty()
+                    val recordingPackage = historyState.packageRecordHistory[pkg] ?: true
+                    val groupHasMore = historyState.groupHasMore[pkg] == true
+                    val groupHardCap = historyState.groupReachedHardCap[pkg] == true
+
+                    item(key = "group:$pkg") {
+                        AppGroupHeaderCard(
+                            group = group,
+                            expanded = expanded,
+                            recordingPackage = recordingPackage,
+                            onToggleExpand = { onToggleAppGroup(pkg) },
+                            onEditRule = {
+                                context.startActivity(
+                                    Intent(context, AppRuleActivity::class.java).apply {
+                                        putExtra(AppRuleActivity.EXTRA_PACKAGE, pkg)
+                                        putExtra(AppRuleActivity.EXTRA_LABEL, group.sourceLabel)
+                                    },
+                                )
+                            },
+                            onToggleRecordPackage = {
+                                onTogglePackageRecordHistory(pkg, !recordingPackage)
+                            },
+                            onRequestDeletePackage = {
+                                if (transferState != HistoryTransferState.Idle) {
+                                    onBlockedActionMessage(busyRetryMessage)
+                                } else {
+                                    pendingDeleteGroup = group
+                                }
+                            },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = Motion.specOrSnap(reducedMotion, Motion.Smooth),
+                                placementSpec = Motion.specOrSnap(reducedMotion, Motion.SmoothIntOffset),
+                                fadeOutSpec = Motion.specOrSnap(reducedMotion, Motion.Snappy),
+                            ),
+                        )
+                    }
+
+                    if (expanded) {
+                        if (groupLoading && entries.isEmpty()) {
+                            item(key = "group_loading:$pkg") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.history_loading),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
                             }
-                        },
-                        onSelectEntry = { selectedEntry = it },
-                        onCopyOtp = onCopyOtp,
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = Motion.specOrSnap(reducedMotion, Motion.Smooth),
-                            placementSpec = Motion.specOrSnap(reducedMotion, Motion.SmoothIntOffset),
-                            fadeOutSpec = Motion.specOrSnap(reducedMotion, Motion.Snappy),
-                        ),
-                    )
+                        } else if (entries.isEmpty()) {
+                            item(key = "group_empty:$pkg") {
+                                Text(
+                                    text = stringResource(R.string.history_group_empty),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp),
+                                )
+                            }
+                        } else {
+                            items(
+                                items = entries,
+                                key = { "group_entry:$pkg:${it.id}" },
+                            ) { entry ->
+                                HistoryEntryCard(
+                                    entry = entry,
+                                    otpCode = historyState.entryOtps[entry.id],
+                                    blurred = historyState.privacyBlurEnabled,
+                                    nested = true,
+                                    onClick = { selectedEntry = entry },
+                                    onCopyOtp = onCopyOtp,
+                                    modifier = Modifier
+                                        .padding(start = 12.dp)
+                                        .animateItem(
+                                            fadeInSpec = Motion.specOrSnap(reducedMotion, Motion.Smooth),
+                                            placementSpec = Motion.specOrSnap(reducedMotion, Motion.SmoothIntOffset),
+                                            fadeOutSpec = Motion.specOrSnap(reducedMotion, Motion.Snappy),
+                                        ),
+                                )
+                            }
+                            if (groupHasMore || groupHardCap) {
+                                item(key = "group_footer:$pkg") {
+                                    HistoryPaginationFooter(
+                                        shownCount = entries.size,
+                                        totalCount = null,
+                                        reachedHardCap = groupHardCap,
+                                        isLoadingMore = groupLoading,
+                                        onLoadMore = { onLoadMoreGroupHistory(pkg) },
+                                        modifier = Modifier.padding(start = 12.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -584,6 +720,82 @@ fun HistoryScreen(
 }
 
 @Composable
+private fun HistoryLoadingPlaceholder() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+        Text(
+            text = stringResource(R.string.history_loading),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun HistoryPaginationFooter(
+    shownCount: Int,
+    totalCount: Long?,
+    reachedHardCap: Boolean,
+    isLoadingMore: Boolean,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    TonalSectionCard(
+        modifier = modifier,
+        containerColor = scheme.surfaceContainer,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        val summary = when {
+            reachedHardCap -> pluralStringResource(
+                R.plurals.history_truncated_cap_notice,
+                shownCount,
+                shownCount,
+            )
+            totalCount != null && totalCount > shownCount -> pluralStringResource(
+                R.plurals.history_truncated_total_notice,
+                totalCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                shownCount,
+                totalCount,
+            )
+            else -> pluralStringResource(
+                R.plurals.history_truncated_more_notice,
+                shownCount,
+                shownCount,
+            )
+        }
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+        )
+        if (!reachedHardCap) {
+            Spacer(modifier = Modifier.height(8.dp))
+            FilledTonalButton(
+                onClick = onLoadMore,
+                enabled = !isLoadingMore,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (isLoadingMore) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(stringResource(R.string.history_load_more_btn))
+            }
+        }
+    }
+}
+
+@Composable
 private fun HistoryEmptyPlaceholder(hasTotal: Boolean) {
     Box(
         modifier = Modifier
@@ -675,8 +887,19 @@ private fun HistoryEntryCard(
                     )
                 }
 
+                val obscuredContentDesc = stringResource(R.string.history_entry_blurred_a11y)
                 Column(
-                    modifier = if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier,
+                    modifier = Modifier
+                        .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
+                        .then(
+                            if (blurred) {
+                                Modifier.clearAndSetSemantics {
+                                    contentDescription = obscuredContentDesc
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
@@ -711,7 +934,7 @@ private fun HistoryEntryCard(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
+                                    painter = painterResource(R.drawable.ic_content_copy),
                                     contentDescription = null,
                                     modifier = Modifier.size(15.dp),
                                 )
@@ -733,19 +956,14 @@ private fun HistoryEntryCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppGroupHistoryCard(
+private fun AppGroupHeaderCard(
     group: NotificationHistoryAppGroup,
     expanded: Boolean,
-    entries: List<NotificationHistoryEntry>,
-    entryOtps: Map<Long, String>,
-    blurred: Boolean,
     recordingPackage: Boolean,
     onToggleExpand: () -> Unit,
     onEditRule: () -> Unit,
     onToggleRecordPackage: () -> Unit,
     onRequestDeletePackage: () -> Unit,
-    onSelectEntry: (NotificationHistoryEntry) -> Unit,
-    onCopyOtp: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalContext.current.activeLocale()
@@ -836,7 +1054,7 @@ private fun AppGroupHistoryCard(
                 )
             }
             Icon(
-                imageVector = Icons.Rounded.ExpandMore,
+                painter = painterResource(R.drawable.ic_expand_more),
                 contentDescription = stringResource(
                     if (expanded) R.string.history_collapse else R.string.history_expand,
                 ),
@@ -869,7 +1087,7 @@ private fun AppGroupHistoryCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Tune,
+                            painter = painterResource(R.drawable.ic_tune),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -907,7 +1125,7 @@ private fun AppGroupHistoryCard(
                         colors = ButtonDefaults.textButtonColors(contentColor = scheme.error),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            painter = painterResource(R.drawable.ic_delete_outline),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -917,25 +1135,6 @@ private fun AppGroupHistoryCard(
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             softWrap = false,
-                        )
-                    }
-                }
-
-                if (entries.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.history_group_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                } else {
-                    entries.forEach { entry ->
-                        HistoryEntryCard(
-                            entry = entry,
-                            otpCode = entryOtps[entry.id],
-                            blurred = blurred,
-                            nested = true,
-                            onClick = { onSelectEntry(entry) },
-                            onCopyOtp = onCopyOtp,
                         )
                     }
                 }
@@ -1026,8 +1225,9 @@ private fun HistoryDetailSheet(
                 }
             }
 
+            val isContentHidden = blurred && !revealBlurred
             TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
-                if (blurred && !revealBlurred) {
+                if (isContentHidden) {
                     Text(
                         text = stringResource(R.string.history_detail_blur_hint),
                         style = MaterialTheme.typography.bodySmall,
@@ -1037,23 +1237,27 @@ private fun HistoryDetailSheet(
                         Text(stringResource(R.string.history_detail_reveal))
                     }
                 } else {
-                    if (entry.title.isNotBlank()) {
-                        Text(
-                            text = entry.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = scheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
+                    SelectionContainer {
+                        Column {
+                            if (entry.title.isNotBlank()) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = scheme.onSurface,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+                            Text(
+                                text = fullBody,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    Text(
-                        text = fullBody,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
                 }
             }
 
-            if (otpCode != null && (!blurred || revealBlurred)) {
+            if (otpCode != null && !isContentHidden) {
                 val copyOtpInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = { onCopyOtp(otpCode) },
@@ -1063,7 +1267,7 @@ private fun HistoryDetailSheet(
                         .pressScale(copyOtpInteraction),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
+                        painter = painterResource(R.drawable.ic_content_copy),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1079,11 +1283,16 @@ private fun HistoryDetailSheet(
                 val copyBodyInteraction = remember { MutableInteractionSource() }
                 val editRuleInteraction = remember { MutableInteractionSource() }
                 OutlinedButton(
-                    onClick = { onCopyBody(fullBody) },
+                    onClick = {
+                        if (!isContentHidden) {
+                            onCopyBody(fullBody)
+                        }
+                    },
+                    enabled = !isContentHidden,
                     interactionSource = copyBodyInteraction,
                     modifier = Modifier
                         .weight(1f)
-                        .pressScale(copyBodyInteraction),
+                        .pressScale(copyBodyInteraction, enabled = !isContentHidden),
                 ) {
                     Text(
                         text = stringResource(R.string.history_detail_copy_body),
@@ -1121,7 +1330,7 @@ private fun HistoryDetailSheet(
                 ),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    painter = painterResource(R.drawable.ic_delete_outline),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -1314,10 +1523,10 @@ private fun HistoryManageSheet(
                             val incInteraction = remember { MutableInteractionSource() }
                             val canDec = !transferBusy && customValue > HistoryRetentionPolicy.MIN_VALUE
                             val canInc = !transferBusy && customValue < HistoryRetentionPolicy.MAX_VALUE
-                            val unitSuffix = " " + HistoryRetentionPolicy(customValue, customUnit)
-                                .localizedLabel(locale)
-                                .removePrefix("$customValue")
-                                .trimStart()
+                            val (unitPrefix, unitSuffix) = splitFormattedAroundNumber(
+                                HistoryRetentionPolicy(customValue, customUnit).localizedLabel(locale),
+                                customValue.toLong(),
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1332,12 +1541,13 @@ private fun HistoryManageSheet(
                                     },
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Remove,
+                                        painter = painterResource(R.drawable.ic_remove),
                                         contentDescription = stringResource(R.string.history_retention_dec_desc),
                                     )
                                 }
                                 RollingNumberText(
                                     number = customValue,
+                                    prefix = unitPrefix,
                                     suffix = unitSuffix,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
@@ -1431,7 +1641,7 @@ private fun HistoryManageSheet(
                 ),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    painter = painterResource(R.drawable.ic_delete_outline),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )

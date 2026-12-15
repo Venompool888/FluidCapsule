@@ -186,4 +186,24 @@ class RuleSandboxEvaluatorTest {
         ) as SandboxResult.MatchedWhitelist
         assertTrue(zhLongResult.message.contains("将截断"))
     }
+
+    @Test
+    fun localizedDefaultSamplesMatchExpectedOutcomesInEnZhAndRu() {
+        listOf(
+            Locale.ENGLISH,
+            Locale.SIMPLIFIED_CHINESE,
+            Locale.forLanguageTag("ru"),
+        ).forEach { locale ->
+            val samples = RuleSandboxEvaluator.defaultSamples(locale)
+            assertEquals("Expected 3 samples for $locale", 3, samples.size)
+            val otpEval = RuleSandboxEvaluator.evaluate(
+                sampleText = samples[0].second,
+                rule = AppRule(),
+                otpOnly = true,
+                locale = locale,
+            )
+            assertTrue("First sample should match OTP for $locale", otpEval is SandboxResult.MatchedOtp)
+            assertEquals("739201", (otpEval as SandboxResult.MatchedOtp).code)
+        }
+    }
 }

@@ -14,24 +14,22 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -49,9 +47,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -68,12 +67,12 @@ import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.ui.components.RelativeTimeFormatter
 import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.SectionLabel
+import io.github.venompool888.fluidcapsule.ui.components.SetupChecklistCard
 import io.github.venompool888.fluidcapsule.ui.components.StatusBadge
 import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
 import io.github.venompool888.fluidcapsule.ui.components.splitFormattedAroundNumber
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
-import io.github.venompool888.fluidcapsule.ui.motion.RollingNumberText
 import io.github.venompool888.fluidcapsule.ui.motion.performConfirmHaptic
 import io.github.venompool888.fluidcapsule.ui.motion.pressScale
 import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
@@ -99,6 +98,12 @@ fun OverviewScreen(
     bottomContentPadding: Dp,
     onNavigateTab: (MainTab) -> Unit,
     onNavigateToSettingsPermissions: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onOpenNotificationListener: () -> Unit,
+    onRequestPostNotifications: () -> Unit,
+    onOpenSensitiveAuth: () -> Unit,
+    onOpenPromotionSettings: () -> Unit,
+    onOpenBatteryOptimization: () -> Unit,
     onOpenSyncSettings: () -> Unit,
     onPublishTestOtp: () -> Unit,
     onToggleTestDownload: () -> Unit,
@@ -106,8 +111,9 @@ fun OverviewScreen(
     val context = LocalContext.current
     val locale = context.activeLocale()
     val scheme = MaterialTheme.colorScheme
-    val semantic = FluidTheme.semanticColors
+    val layoutDirection = LocalLayoutDirection.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val horizontalInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
 
     val coreReady = healthState.isAllCoreReady
     val cloudHealthy = !coreReady &&
@@ -119,10 +125,11 @@ fun OverviewScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(
-                start = 16.dp,
-                end = 16.dp,
+                start = horizontalInsets.calculateStartPadding(layoutDirection) + 16.dp,
+                end = horizontalInsets.calculateEndPadding(layoutDirection) + 16.dp,
                 top = statusBarTop + 12.dp,
                 bottom = bottomContentPadding + 20.dp,
             ),
@@ -234,7 +241,7 @@ fun OverviewScreen(
             }
         }
 
-        // Compact single-row status/permission banner when any local core check is incomplete
+        // Interactive Guided Setup Checklist (starting with Sideloaded "Restricted Settings")
         val reducedMotion = rememberReducedMotion()
         val view = LocalView.current
         AnimatedVisibility(
@@ -242,98 +249,27 @@ fun OverviewScreen(
             enter = Motion.expandVerticalEnter(reducedMotion, bouncy = true),
             exit = Motion.shrinkVerticalExit(reducedMotion),
         ) {
-            val missingCount = SystemHealthState.CORE_CHECK_COUNT - healthState.coreReadyCount
-            val bannerBg = if (cloudHealthy) scheme.surfaceContainerLow else semantic.warningContainer
-            val bannerFg = if (cloudHealthy) scheme.onSurface else semantic.onWarningContainer
-            val iconTint = if (cloudHealthy) semantic.success else semantic.warning
-            val bannerInteraction = remember { MutableInteractionSource() }
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pressScale(bannerInteraction),
-                onClick = onNavigateToSettingsPermissions,
-                interactionSource = bannerInteraction,
-                shape = RoundedCornerShape(18.dp),
-                color = bannerBg,
-                contentColor = bannerFg,
-                border = BorderStroke(1.dp, bannerFg.copy(alpha = 0.16f)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = if (cloudHealthy) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        if (cloudHealthy) {
-                            Text(
-                                text = stringResource(R.string.overview_banner_cloud_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        } else {
-                            val (pendingPrefix, pendingSuffix) = splitFormattedAroundNumber(
-                                pluralStringResource(
-                                    R.plurals.overview_pending_permissions,
-                                    missingCount,
-                                    missingCount,
-                                ),
-                                missingCount.toLong(),
-                            )
-                            RollingNumberText(
-                                number = missingCount,
-                                prefix = pendingPrefix,
-                                suffix = pendingSuffix,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                if (cloudHealthy) {
-                                    R.string.overview_banner_cloud_subtitle
-                                } else {
-                                    R.string.overview_banner_pending_subtitle
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = bannerFg.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (!cloudHealthy) {
-                        Text(
-                            text = stringResource(R.string.overview_banner_go_settings),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = bannerFg.copy(alpha = 0.7f),
-                    )
-                }
-            }
+            SetupChecklistCard(
+                healthState = healthState,
+                cloudHealthy = cloudHealthy,
+                onOpenAppInfo = onOpenAppInfo,
+                onOpenNotificationListener = onOpenNotificationListener,
+                onRequestPostNotifications = onRequestPostNotifications,
+                onOpenSensitiveAuth = onOpenSensitiveAuth,
+                onOpenPromotionSettings = onOpenPromotionSettings,
+                onOpenBatteryOptimization = onOpenBatteryOptimization,
+                onOpenAllPermissions = onNavigateToSettingsPermissions,
+            )
         }
 
         // 2x2 Quick Overview Tiles
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val (sourcesPrefix, sourcesSuffix) = splitFormattedAroundNumber(
-                stringResource(R.string.overview_tile_sources_format, appsState.selectedCount),
+                pluralStringResource(
+                    R.plurals.overview_tile_sources_count,
+                    appsState.selectedCount,
+                    appsState.selectedCount,
+                ),
                 appsState.selectedCount.toLong(),
             )
             val historyCountInt = historyState.totalCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
@@ -351,7 +287,7 @@ fun OverviewScreen(
             ) {
                 QuickOverviewTile(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.Apps,
+                    iconPainter = painterResource(R.drawable.ic_apps),
                     title = stringResource(R.string.overview_tile_sources_title),
                     value = "$sourcesPrefix${appsState.selectedCount}$sourcesSuffix",
                     rollingNumber = appsState.selectedCount.toLong(),
@@ -363,7 +299,7 @@ fun OverviewScreen(
                 )
                 QuickOverviewTile(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.CloudSync,
+                    iconPainter = painterResource(R.drawable.ic_cloud_sync),
                     title = stringResource(R.string.overview_tile_sync_title),
                     value = stringResource(
                         when {
@@ -392,7 +328,7 @@ fun OverviewScreen(
             ) {
                 QuickOverviewTile(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.History,
+                    iconPainter = painterResource(R.drawable.ic_history),
                     title = stringResource(R.string.overview_tile_history_title),
                     value = "$historyPrefix${historyState.totalCount}$historySuffix",
                     rollingNumber = historyState.totalCount,
@@ -411,7 +347,7 @@ fun OverviewScreen(
                 )
                 QuickOverviewTile(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.AutoMirrored.Rounded.LibraryBooks,
+                    iconPainter = painterResource(R.drawable.ic_library_books),
                     title = stringResource(R.string.overview_tile_rules_title),
                     value = "v${ruleState.installedVersion}",
                     rollingNumber = ruleState.installedVersion.toLong(),
@@ -618,13 +554,16 @@ fun OverviewScreen(
                 }
             },
         )
-        RecentActivityCard(diagnostics = healthState.diagnostics)
+        RecentActivityCard(
+            diagnostics = healthState.diagnostics,
+            lastNotificationAppLabel = healthState.lastNotificationAppLabel,
+        )
     }
 }
 
 @Composable
 private fun QuickOverviewTile(
-    icon: ImageVector,
+    iconPainter: Painter,
     title: String,
     value: String,
     supporting: String,
@@ -635,8 +574,6 @@ private fun QuickOverviewTile(
     rollingPrefix: String = "",
     rollingSuffix: String = "",
 ) {
-    val context = LocalContext.current
-    val locale = context.activeLocale()
     val scheme = MaterialTheme.colorScheme
     val semantic = FluidTheme.semanticColors
     val reducedMotion = rememberReducedMotion()
@@ -687,7 +624,7 @@ private fun QuickOverviewTile(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = icon,
+                            painter = iconPainter,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
@@ -723,17 +660,20 @@ private fun QuickOverviewTile(
 }
 
 @Composable
-fun RecentActivityCard(diagnostics: DiagnosticsSnapshot) {
+fun RecentActivityCard(
+    diagnostics: DiagnosticsSnapshot,
+    lastNotificationAppLabel: String? = null,
+) {
     val context = LocalContext.current
     val locale = context.activeLocale()
     val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
     val noNotifLabel = stringResource(R.string.overview_recent_no_notif)
-    val lastPkgLabel = androidx.compose.runtime.remember(diagnostics.lastNotificationPackage, noNotifLabel) {
-        val pkg = diagnostics.lastNotificationPackage ?: return@remember noNotifLabel
-        runCatching {
-            val info = context.packageManager.getApplicationInfo(pkg, 0)
-            "${context.packageManager.getApplicationLabel(info)} ($pkg)"
-        }.getOrDefault(pkg)
+    val lastPkgLabel = remember(diagnostics.lastNotificationPackage, lastNotificationAppLabel, noNotifLabel) {
+        formatRecentSourceLabel(
+            packageName = diagnostics.lastNotificationPackage,
+            appLabel = lastNotificationAppLabel,
+            emptyLabel = noNotifLabel,
+        )
     }
     TonalSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -800,20 +740,121 @@ private fun ActivityRow(label: String, value: String, timeText: String) {
     }
 }
 
-internal fun humanParseOutcome(context: Context, outcome: String?): String = when {
-    outcome.isNullOrBlank() -> context.getString(R.string.overview_parse_none)
-    outcome.startsWith("OTP_SUCCESS") -> context.getString(R.string.overview_parse_otp_success, outcome)
-    outcome.startsWith("OTP_AMBIGUOUS") -> context.getString(R.string.overview_parse_otp_ambiguous, outcome)
-    outcome == "NO_OTP" -> context.getString(R.string.overview_parse_no_otp)
-    outcome == "WHITELIST_NOTIFICATION" -> context.getString(R.string.overview_parse_whitelist)
-    outcome == "SKIPPED_NOT_WHITELISTED" -> context.getString(R.string.overview_parse_not_whitelisted)
-    outcome == "SKIPPED_EMPTY_OR_GROUP_SUMMARY" -> context.getString(R.string.overview_parse_empty_summary)
-    outcome == "SKIPPED_APP_RULE" -> context.getString(R.string.overview_parse_app_rule)
-    outcome == "SKIPPED_OTP_ONLY_NON_OTP" -> context.getString(R.string.overview_parse_otp_only_skipped)
-    outcome.startsWith("KNOWN_APP_SUPPRESSED_") -> context.getString(R.string.overview_parse_known_suppressed)
-    outcome.startsWith("KNOWN_APP_") -> context.getString(R.string.overview_parse_known_adapted)
-    outcome.startsWith("DOWNLOAD_PROGRESS_") -> context.getString(R.string.overview_parse_download)
-    else -> outcome
+internal fun formatRecentSourceLabel(
+    packageName: String?,
+    appLabel: String?,
+    emptyLabel: String,
+): String {
+    val pkg = packageName?.takeIf { it.isNotBlank() } ?: return emptyLabel
+    val label = appLabel?.trim()?.takeIf { it.isNotEmpty() }
+    return when {
+        label == null || label == pkg -> pkg
+        else -> "$label ($pkg)"
+    }
+}
+
+internal enum class ParsedOutcomeCategory {
+    NONE,
+    OTP_SUCCESS,
+    OTP_AMBIGUOUS,
+    NO_OTP,
+    WHITELIST,
+    NOT_WHITELISTED,
+    EMPTY_SUMMARY,
+    APP_RULE,
+    OTP_ONLY_SKIPPED,
+    KNOWN_SUPPRESSED,
+    KNOWN_ADAPTED,
+    DOWNLOAD,
+    OTHER,
+}
+
+internal data class ParsedOutcomeInfo(
+    val category: ParsedOutcomeCategory,
+    val metricValue: Int? = null,
+)
+
+internal fun classifyParseOutcome(outcome: String?): ParsedOutcomeInfo {
+    if (outcome.isNullOrBlank()) return ParsedOutcomeInfo(ParsedOutcomeCategory.NONE)
+    return when {
+        outcome.startsWith("OTP_SUCCESS") -> ParsedOutcomeInfo(
+            category = ParsedOutcomeCategory.OTP_SUCCESS,
+            metricValue = outcome.removePrefix("OTP_SUCCESS_").toIntOrNull(),
+        )
+        outcome.startsWith("OTP_AMBIGUOUS") -> ParsedOutcomeInfo(
+            category = ParsedOutcomeCategory.OTP_AMBIGUOUS,
+            metricValue = outcome.removePrefix("OTP_AMBIGUOUS_").toIntOrNull(),
+        )
+        outcome == "NO_OTP" -> ParsedOutcomeInfo(ParsedOutcomeCategory.NO_OTP)
+        outcome == "WHITELIST_NOTIFICATION" -> ParsedOutcomeInfo(ParsedOutcomeCategory.WHITELIST)
+        outcome == "SKIPPED_NOT_WHITELISTED" -> ParsedOutcomeInfo(ParsedOutcomeCategory.NOT_WHITELISTED)
+        outcome == "SKIPPED_EMPTY_OR_GROUP_SUMMARY" -> ParsedOutcomeInfo(ParsedOutcomeCategory.EMPTY_SUMMARY)
+        outcome == "SKIPPED_APP_RULE" -> ParsedOutcomeInfo(ParsedOutcomeCategory.APP_RULE)
+        outcome == "SKIPPED_OTP_ONLY_NON_OTP" -> ParsedOutcomeInfo(ParsedOutcomeCategory.OTP_ONLY_SKIPPED)
+        outcome.startsWith("KNOWN_APP_SUPPRESSED_") -> ParsedOutcomeInfo(ParsedOutcomeCategory.KNOWN_SUPPRESSED)
+        outcome.startsWith("KNOWN_APP_") -> ParsedOutcomeInfo(ParsedOutcomeCategory.KNOWN_ADAPTED)
+        outcome.startsWith("DOWNLOAD_PROGRESS_") -> ParsedOutcomeInfo(ParsedOutcomeCategory.DOWNLOAD)
+        else -> ParsedOutcomeInfo(ParsedOutcomeCategory.OTHER)
+    }
+}
+
+internal enum class PublishDetailCategory {
+    NONE,
+    CUTOUT_ISLAND,
+    OVERLAY_FALLBACK,
+    DOWNLOAD_COMPLETED,
+    DOWNLOAD_FAILED,
+    LIVE_UPDATE_PROMOTED,
+    LIVE_UPDATE_QUIET,
+    SETTINGS_FALLBACK,
+}
+
+internal fun classifyPublishDetail(detail: String?): PublishDetailCategory {
+    if (detail.isNullOrBlank()) return PublishDetailCategory.NONE
+    val raw = detail.trim()
+    return when {
+        raw.contains("status=COMPLETED", ignoreCase = true) -> PublishDetailCategory.DOWNLOAD_COMPLETED
+        raw.contains("status=FAILED", ignoreCase = true) -> PublishDetailCategory.DOWNLOAD_FAILED
+        raw.contains("ACCESSIBILITY_ISLAND", ignoreCase = true) -> PublishDetailCategory.CUTOUT_ISLAND
+        raw.contains("OVERLAY_FALLBACK", ignoreCase = true) -> PublishDetailCategory.OVERLAY_FALLBACK
+        raw.contains("quiet=true", ignoreCase = true) -> PublishDetailCategory.LIVE_UPDATE_QUIET
+        raw.contains("promotable=true", ignoreCase = true) && raw.contains("allowed=true", ignoreCase = true) ->
+            PublishDetailCategory.LIVE_UPDATE_PROMOTED
+        raw.contains("unsupported_promotion_settings", ignoreCase = true) ->
+            PublishDetailCategory.SETTINGS_FALLBACK
+        else -> PublishDetailCategory.NONE
+    }
+}
+
+internal fun humanParseOutcome(context: Context, outcome: String?): String {
+    val parsed = classifyParseOutcome(outcome)
+    return when (parsed.category) {
+        ParsedOutcomeCategory.NONE -> context.getString(R.string.overview_parse_none)
+        ParsedOutcomeCategory.OTP_SUCCESS -> if (parsed.metricValue != null) {
+            context.getString(R.string.overview_parse_otp_success_confidence, parsed.metricValue)
+        } else {
+            context.getString(R.string.overview_parse_otp_success_plain)
+        }
+        ParsedOutcomeCategory.OTP_AMBIGUOUS -> if (parsed.metricValue != null) {
+            context.resources.getQuantityString(
+                R.plurals.overview_parse_otp_ambiguous_count,
+                parsed.metricValue,
+                parsed.metricValue,
+            )
+        } else {
+            context.getString(R.string.overview_parse_otp_ambiguous_plain)
+        }
+        ParsedOutcomeCategory.NO_OTP -> context.getString(R.string.overview_parse_no_otp)
+        ParsedOutcomeCategory.WHITELIST -> context.getString(R.string.overview_parse_whitelist)
+        ParsedOutcomeCategory.NOT_WHITELISTED -> context.getString(R.string.overview_parse_not_whitelisted)
+        ParsedOutcomeCategory.EMPTY_SUMMARY -> context.getString(R.string.overview_parse_empty_summary)
+        ParsedOutcomeCategory.APP_RULE -> context.getString(R.string.overview_parse_app_rule)
+        ParsedOutcomeCategory.OTP_ONLY_SKIPPED -> context.getString(R.string.overview_parse_otp_only_skipped)
+        ParsedOutcomeCategory.KNOWN_SUPPRESSED -> context.getString(R.string.overview_parse_known_suppressed)
+        ParsedOutcomeCategory.KNOWN_ADAPTED -> context.getString(R.string.overview_parse_known_adapted)
+        ParsedOutcomeCategory.DOWNLOAD -> context.getString(R.string.overview_parse_download)
+        ParsedOutcomeCategory.OTHER -> context.getString(R.string.overview_parse_other)
+    }
 }
 
 internal fun humanPublisherLabel(context: Context, publisher: String?, detail: String?): String {
@@ -824,7 +865,17 @@ internal fun humanPublisherLabel(context: Context, publisher: String?, detail: S
         "AOSP_LIVE_UPDATE" -> context.getString(R.string.overview_pub_live_update)
         "NOTIFICATION_FALLBACK" -> context.getString(R.string.overview_pub_fallback)
         "PROMOTION_SETTINGS" -> context.getString(R.string.overview_pub_promo_check)
-        else -> publisher
+        else -> context.getString(R.string.overview_pub_other)
     }
-    return if (detail.isNullOrBlank()) readablePub else "$readablePub · $detail"
+    val detailSuffix = when (classifyPublishDetail(detail)) {
+        PublishDetailCategory.CUTOUT_ISLAND -> context.getString(R.string.overview_pub_detail_cutout)
+        PublishDetailCategory.OVERLAY_FALLBACK -> context.getString(R.string.overview_pub_detail_overlay)
+        PublishDetailCategory.DOWNLOAD_COMPLETED -> context.getString(R.string.overview_pub_detail_completed)
+        PublishDetailCategory.DOWNLOAD_FAILED -> context.getString(R.string.overview_pub_detail_failed)
+        PublishDetailCategory.LIVE_UPDATE_PROMOTED -> context.getString(R.string.overview_pub_detail_promoted)
+        PublishDetailCategory.LIVE_UPDATE_QUIET -> context.getString(R.string.overview_pub_detail_quiet)
+        PublishDetailCategory.SETTINGS_FALLBACK -> context.getString(R.string.overview_pub_detail_settings_fallback)
+        PublishDetailCategory.NONE -> null
+    }
+    return if (detailSuffix.isNullOrBlank()) readablePub else "$readablePub · $detailSuffix"
 }

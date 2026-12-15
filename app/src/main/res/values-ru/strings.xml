@@ -103,11 +103,23 @@
     <string name="overview_status_pending_format">Доступ · %1$d</string>
     <string name="overview_banner_cloud_title">Облачный приём SMS активен</string>
     <string name="overview_banner_cloud_subtitle">Выдайте разрешения в Настройках для локальных уведомлений</string>
-    <string name="overview_banner_pending_subtitle">Завершите настройку прав в разделе «Настр.»</string>
-    <string name="overview_banner_go_settings">Настройки</string>
+
+    <!-- Sideloaded Guided Setup Checklist -->
+    <string name="setup_guide_header_subtitle">Выполните шаги ниже, чтобы снять ограничения Android и включить капсулы</string>
+    <string name="setup_guide_expand">Развернуть инструкцию настройки</string>
+    <string name="setup_guide_collapse">Свернуть инструкцию настройки</string>
+    <string name="setup_guide_open_all_permissions">Открыть все разрешения в Настройках</string>
+    <string name="setup_restricted_card_title">Установка из APK? Разрешите ограниченные настройки</string>
+    <string name="setup_restricted_card_subtitle">В Android 13–16+ это нужно перед включением доступа к уведомлениям и спец. возможностей</string>
+    <string name="setup_restricted_step_title">Шаг 1: Разрешить ограниченные настройки</string>
+    <string name="setup_restricted_step_body">Откройте «О приложении» → нажмите ⋮ в правом верхнем углу → «Разрешить ограниченные настройки». Если пункта нет, сначала нажмите на неактивный переключатель доступа.</string>
+    <string name="setup_open_app_info_btn">Открыть «О приложении»</string>
+    <string name="setup_oem_hint_samsung">Samsung One UI: О приложении → ⋮ → Разрешить ограниченные настройки; затем снимите ограничения батареи и включите живые уведомления.</string>
+    <string name="setup_oem_hint_pixel">Google Pixel: О приложении → ⋮ → Разрешить ограниченные настройки. Для чтения кодов в Android 15+ выдайте доступ через Shizuku или ADB.</string>
+    <string name="setup_oem_hint_coloros">ColorOS / OnePlus / Realme: О приложении → ⋮ → Разрешить ограниченные настройки и разрешите фоновую работу в настройках батареи.</string>
+    <string name="setup_oem_hint_generic">Android 13–16+: Откройте О приложении → ⋮ → Разрешить ограниченные настройки, затем включите доступ к уведомлениям и работу без ограничений батареи.</string>
 
     <string name="overview_tile_sources_title">Источники</string>
-    <string name="overview_tile_sources_format">Вкл.: %1$d</string>
     <string name="overview_tile_sources_sub">Белый список и правила</string>
     <string name="overview_tile_sync_title">SMS-синхр.</string>
     <string name="overview_tile_sync_live">В сети</string>
@@ -153,8 +165,9 @@
     <string name="overview_recent_parse">Последний разбор</string>
     <string name="overview_recent_publish">Последняя публикация</string>
     <string name="overview_parse_none">Разборов ещё не было</string>
-    <string name="overview_parse_otp_success">Код извлечён (%1$s)</string>
-    <string name="overview_parse_otp_ambiguous">Несколько кандидатов (%1$s)</string>
+    <string name="overview_parse_otp_success_confidence">Код извлечён (уверенность %1$d%%)</string>
+    <string name="overview_parse_otp_success_plain">Код извлечён</string>
+    <string name="overview_parse_otp_ambiguous_plain">Найдено несколько кандидатов кода</string>
     <string name="overview_parse_no_otp">Код не найден</string>
     <string name="overview_parse_whitelist">Показано из белого списка</string>
     <string name="overview_parse_not_whitelisted">Источник не в белом списке</string>
@@ -164,12 +177,21 @@
     <string name="overview_parse_known_suppressed">Скрыто как реклама</string>
     <string name="overview_parse_known_adapted">Обработано адаптером</string>
     <string name="overview_parse_download">Создана капсула загрузки</string>
+    <string name="overview_parse_other">Уведомление обработано</string>
     <string name="overview_pub_none">Публикаций ещё не было</string>
     <string name="overview_pub_otp_island">Остров OTP у выреза</string>
     <string name="overview_pub_dl_island">Остров загрузки у выреза</string>
-    <string name="overview_pub_live_update">Системный Live Update</string>
+    <string name="overview_pub_live_update">Системное живое уведомление</string>
     <string name="overview_pub_fallback">Обычное уведомление</string>
-    <string name="overview_pub_promo_check">Проверка Live Notifications</string>
+    <string name="overview_pub_promo_check">Проверка живых уведомлений</string>
+    <string name="overview_pub_other">Живая капсула</string>
+    <string name="overview_pub_detail_cutout">Остров у выреза</string>
+    <string name="overview_pub_detail_overlay">Плавающее окно</string>
+    <string name="overview_pub_detail_completed">Завершено</string>
+    <string name="overview_pub_detail_failed">Ошибка</string>
+    <string name="overview_pub_detail_promoted">Закреплено в строке состояния</string>
+    <string name="overview_pub_detail_quiet">Тихое обновление</string>
+    <string name="overview_pub_detail_settings_fallback">Открыты настройки уведомлений</string>
 
     <!-- Settings Screen -->
     <string name="settings_appearance_title">Оформление и язык</string>
@@ -248,7 +270,7 @@
     <string name="settings_perm_sensitive_granting">Выдача через Shizuku…</string>
     <string name="settings_perm_sensitive_shizuku">На Android 15+ нет переключателя; доступно через Shizuku или ADB</string>
     <string name="settings_perm_sensitive_needed">На Android 15+ нет переключателя; нажмите для Shizuku или ADB</string>
-    <string name="settings_perm_promoted_title">Live Notifications</string>
+    <string name="settings_perm_promoted_title">Живые уведомления</string>
     <string name="settings_perm_promoted_ready">Разрешён показ чипов в строке состояния</string>
     <string name="settings_perm_promoted_needed">Включите для закреплённых капсул</string>
     <string name="settings_perm_battery_title">Без ограничений батареи</string>
@@ -314,8 +336,6 @@
     <string name="apps_rule_pack_chip">База v%1$d</string>
     <string name="apps_cloud_sms_label">Облачные SMS</string>
     <string name="apps_list_hint">Приложения · Включите и нажмите значок настройки справа</string>
-    <string name="apps_matched_header_prefix">Совпадений (</string>
-    <string name="apps_matched_header_suffix">)</string>
     <string name="apps_empty_loading">Чтение списка приложений…</string>
     <string name="apps_empty_failed">Не удалось загрузить приложения</string>
     <string name="apps_empty_no_match">Ничего не найдено</string>
@@ -384,8 +404,9 @@
     <string name="history_privacy_off_desc">Размытие выключено</string>
     <string name="history_manage_btn">Архив</string>
     <string name="history_search_hint">Поиск по приложению, заголовку или тексту</string>
-    <string name="history_sort_apps_prefix">Прог. (</string>
-    <string name="history_sort_apps_suffix">)</string>
+    <string name="history_loading">Загрузка истории…</string>
+    <string name="history_load_more_btn">Загрузить ещё</string>
+    <string name="history_entry_blurred_a11y">Скрыто режимом конфиденциальности</string>
     <string name="history_blur_banner">Режим конфиденциальности: тексты скрыты. Нажмите на запись или значок замка.</string>
     <string name="history_busy_retry">Идёт операция с историей, подождите</string>
     <string name="history_delete_entry_title">Удалить эту запись?</string>
@@ -702,6 +723,18 @@
         <item quantity="many">Ожидает прав: %1$d</item>
         <item quantity="other">Ожидает прав: %1$d</item>
     </plurals>
+    <plurals name="overview_tile_sources_count">
+        <item quantity="one">Вкл.: %1$d</item>
+        <item quantity="few">Вкл.: %1$d</item>
+        <item quantity="many">Вкл.: %1$d</item>
+        <item quantity="other">Вкл.: %1$d</item>
+    </plurals>
+    <plurals name="overview_parse_otp_ambiguous_count">
+        <item quantity="one">Найден %1$d кандидат кода</item>
+        <item quantity="few">Найдено %1$d кандидата кода</item>
+        <item quantity="many">Найдено %1$d кандидатов кода</item>
+        <item quantity="other">Найдено %1$d кандидатов кода</item>
+    </plurals>
     <plurals name="overview_history_count">
         <item quantity="one">%1$d запись</item>
         <item quantity="few">%1$d записи</item>
@@ -720,6 +753,18 @@
         <item quantity="many">Найдено: %1$d</item>
         <item quantity="other">Найдено: %1$d</item>
     </plurals>
+    <plurals name="apps_matched_header">
+        <item quantity="one">Совпадений (%1$d)</item>
+        <item quantity="few">Совпадений (%1$d)</item>
+        <item quantity="many">Совпадений (%1$d)</item>
+        <item quantity="other">Совпадений (%1$d)</item>
+    </plurals>
+    <plurals name="history_sort_apps_count">
+        <item quantity="one">Прог. (%1$d)</item>
+        <item quantity="few">Прог. (%1$d)</item>
+        <item quantity="many">Прог. (%1$d)</item>
+        <item quantity="other">Прог. (%1$d)</item>
+    </plurals>
     <plurals name="history_total_records">
         <item quantity="one">%1$s · %2$d запись</item>
         <item quantity="few">%1$s · %2$d записи</item>
@@ -737,6 +782,24 @@
         <item quantity="few">Удалены %1$d записи</item>
         <item quantity="many">Удалено %1$d записей</item>
         <item quantity="other">Удалено %1$d записей</item>
+    </plurals>
+    <plurals name="history_truncated_total_notice">
+        <item quantity="one">Показано %1$d из %2$d записи</item>
+        <item quantity="few">Показано %1$d из %2$d записей</item>
+        <item quantity="many">Показано %1$d из %2$d записей</item>
+        <item quantity="other">Показано %1$d из %2$d записей</item>
+    </plurals>
+    <plurals name="history_truncated_more_notice">
+        <item quantity="one">Показана %1$d подходящая запись; доступны ещё</item>
+        <item quantity="few">Показаны %1$d подходящие записи; доступны ещё</item>
+        <item quantity="many">Показано %1$d подходящих записей; доступны ещё</item>
+        <item quantity="other">Показано %1$d подходящих записей; доступны ещё</item>
+    </plurals>
+    <plurals name="history_truncated_cap_notice">
+        <item quantity="one">Показана последняя %1$d подходящая запись. Уточните запрос или фильтр.</item>
+        <item quantity="few">Показаны последние %1$d подходящие записи. Уточните запрос или фильтр.</item>
+        <item quantity="many">Показаны последние %1$d подходящих записей. Уточните запрос или фильтр.</item>
+        <item quantity="other">Показаны последние %1$d подходящих записей. Уточните запрос или фильтр.</item>
     </plurals>
     <plurals name="sync_pulled_count">
         <item quantity="one">Синхронизировано %1$d SMS</item>

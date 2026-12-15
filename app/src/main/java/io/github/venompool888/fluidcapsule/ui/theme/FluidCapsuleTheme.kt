@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.venompool888.fluidcapsule.settings.ThemeMode
 import io.github.venompool888.fluidcapsule.settings.UserSettings
+import io.github.venompool888.fluidcapsule.ui.motion.LocalReducedMotion
+import io.github.venompool888.fluidcapsule.ui.motion.rememberObservedReducedMotion
 
 @Immutable
 data class FluidSemanticColors(
@@ -274,8 +276,12 @@ fun FluidCapsuleTheme(
         else -> BrandTealLightColorScheme
     }
     val semanticColors = if (isDark) DarkFluidSemanticColors else LightFluidSemanticColors
+    val reducedMotion = if (view.isInEditMode) false else rememberObservedReducedMotion()
 
-    CompositionLocalProvider(LocalFluidSemanticColors provides semanticColors) {
+    CompositionLocalProvider(
+        LocalFluidSemanticColors provides semanticColors,
+        LocalReducedMotion provides reducedMotion,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = FluidTypography,
