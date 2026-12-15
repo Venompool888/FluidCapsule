@@ -160,4 +160,64 @@ class HistoryTransferTest {
         }
         assertFalse(await<HistoryTransferState.Finished>().success)
     }
+
+    @Test fun encryptedExportAndImportSupportsPassphraseRetryAndDeletesStagedFile() {
+        val passphrase = "transfer-secret-passphrase".toCharArray()
+        val (input, _) = archive(entry())
+        NotificationHistoryStore.importBackup(context, input, oldPolicy, false)
+        val (_, uri) = archive()
+
+        instrumentation.runOnMainSync {
+            assertTrue(controller.beginExport(passphrase))
+            controller.acceptDocument(uri)
+        }
+        assertTrue(await<HistoryTransferState.Finished>().success)
+        assertTrue(NotificationHistoryBackupCodec.isEncrypted(context.contentResolver.openInputStream(uri)!!.bufferedReader().readText()))
+
+        NotificationHistoryStore.deletePackage(context, source)
+        instrumentation.runOnMainSync {
+            controller.acknowledgeResult()
+            assertTrue(controller.beginPicking(HistoryTransferAction.IMPORT))
+            controller.acceptDocument(uri)
+        }
+        val prompt = await<HistoryTransferState.PassphraseRequired>()
+        assertFalse(prompt.wrongPassphrase)
+        assertTrue(prompt.file.exists())
+
+        // Wrong passphrase preserves staged file for retry.
+        instrumentation.runOnMainSync { controller.submitImportPassphrase("wrong".toCharArray()) }
+        val retry = await<HistoryTransferState.PassphraseRequired>()
+        assertTrue(retry.wrongPassphrase)
+        assertTrue(retry.file.exists())
+
+        // Correct passphrase unlocks preview and imports cleanly.
+        instrumentation.runOnMainSync { controller.submitImportPassphrase(passphrase) }
+        val preview = await<HistoryTransferState.Preview>()
+        assertTrue(preview.encrypted)
+        instrumentation.runOnMainSync { controller.confirmImport(false) }
+        assertTrue(await<HistoryTransferState.Finished>().success)
+        assertFalse(preview.file.exists())
+        assertEquals(1, NotificationHistoryStore.forPackage(context, source).size)
+    }
+
+    @Test fun oversizedImportStreamIsRejectedAndCleansUpTempFile() {
+        val smallCapController = NotificationHistoryTransfer(context, maxImportBytes = 64L)
+        val (_, uri) = archive(entry())
+        try {
+            instrumentation.runOnMainSync {
+                assertTrue(smallCapController.beginPicking(HistoryTransferAction.IMPORT))
+                smallCapController.acceptDocument(uri)
+            }
+            val deadline = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < deadline && smallCapController.state !is HistoryTransferState.Finished) {
+                instrumentation.waitForIdleSync()
+                Thread.sleep(15)
+            }
+            val finished = smallCapController.state as HistoryTransferState.Finished
+            assertFalse(finished.success)
+            assertTrue(NotificationHistoryStore.forPackage(context, source).isEmpty())
+        } finally {
+            instrumentation.runOnMainSync { smallCapController.close() }
+        }
+    }
 }

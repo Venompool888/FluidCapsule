@@ -1,12 +1,13 @@
 package io.github.venompool888.fluidcapsule.history
 
-import android.util.JsonReader
-import android.util.JsonToken
-import android.util.JsonWriter
-import android.database.CursorWindow
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import java.io.Reader
+import java.io.StringReader
 import java.io.Writer
 import java.nio.charset.CodingErrorAction
 
@@ -31,12 +32,28 @@ data class NotificationHistoryBackupMetadata(
 )
 
 object NotificationHistoryBackupCodec {
-    private const val FORMAT = "fluidcapsule.notification-history"
+    const val FORMAT = "fluidcapsule.notification-history"
+    const val SCHEMA_VERSION = 1
+
+    /** Reject timestamps further than 24 hours in the future to prevent retention-purge evasion. */
+    const val MAX_FUTURE_TIMESTAMP_SKEW_MILLIS = 24L * 60L * 60L * 1000L
+
+    /**
+     * Conservative UTF-8 per-row budget so a single imported record can never overflow
+     * Android's 2 MiB CursorWindow when queried back.
+     */
+    const val MAX_RECORD_UTF8_BYTES = 1_900_000
+
+    private val HEX_64_REGEX = Regex("[a-f0-9]{64}")
+    private val INT_REGEX = Regex("0|[1-9][0-9]*")
+
     private val textFields = setOf(
         "eventIdentity", "fingerprint", "sourcePackage", "sourceLabel", "title",
         "primaryText", "combinedText", "decision", "decisionDetail",
     )
     private val timeFields = setOf("postedAtMillis", "capturedAtMillis")
+    private val requiredRootFields = setOf("format", "schemaVersion", "appVersion", "exportedAtMillis", "entries")
+    private val requiredEntryFields = textFields + timeFields
 
     fun utf8Reader(input: InputStream): Reader = InputStreamReader(
         input,
@@ -45,6 +62,10 @@ object NotificationHistoryBackupCodec {
             .onUnmappableCharacter(CodingErrorAction.REPORT),
     ).buffered()
 
+    fun isEncrypted(file: File): Boolean = BackupEncryption.isEncryptedEnvelope(file)
+
+    fun isEncrypted(content: String): Boolean = BackupEncryption.isEncryptedEnvelope(content)
+
     fun write(
         output: Writer,
         appVersion: String,
@@ -52,11 +73,10 @@ object NotificationHistoryBackupCodec {
         entries: Sequence<NotificationHistoryBackupEntry>,
     ): Long {
         var count = 0L
-        JsonWriter(output).use { json ->
-            json.setIndent("  ")
+        StrictJsonWriter(output).use { json ->
             json.beginObject()
             json.name("format").value(FORMAT)
-            json.name("schemaVersion").value(1)
+            json.name("schemaVersion").value(SCHEMA_VERSION)
             json.name("appVersion").value(appVersion)
             json.name("exportedAtMillis").value(exportedAtMillis)
             json.name("entries").beginArray()
@@ -81,69 +101,179 @@ object NotificationHistoryBackupCodec {
         return count
     }
 
+    /**
+     * Encrypts a notification history backup into the versioned `"fluidcapsule.encrypted-backup.v1"`
+     * AEAD envelope using PBKDF2-HMAC-SHA256 (>= 210,000 iterations) + AES-256-GCM.
+     */
+    fun writeEncrypted(
+        output: Writer,
+        appVersion: String,
+        exportedAtMillis: Long,
+        entries: Sequence<NotificationHistoryBackupEntry>,
+        passphrase: CharArray,
+    ): Long {
+        require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
+        val buffer = ByteArrayOutputStream()
+        val count = OutputStreamWriter(buffer, Charsets.UTF_8).buffered().use { writer ->
+            write(writer, appVersion, exportedAtMillis, entries)
+        }
+        val plaintext = buffer.toByteArray()
+        try {
+            BackupEncryption.encryptToWriter(
+                plaintext = plaintext,
+                payloadFormat = FORMAT,
+                passphrase = passphrase,
+                output = output,
+            )
+        } finally {
+            plaintext.fill(0)
+        }
+        return count
+    }
+
     fun read(
         input: Reader,
         onEntry: (NotificationHistoryBackupEntry) -> Unit = {},
-    ): NotificationHistoryBackupMetadata = CursorWindow("history-backup-validation").use { window ->
-        JsonReader(StrictJsonInput(input)).use { json ->
-        json.isLenient = false
-        require(json.peek() == JsonToken.BEGIN_OBJECT) { "Backup root must be a JSON object" }
-        val fields = mutableSetOf<String>()
-        var appVersion: String? = null
-        var exportedAt: Long? = null
-        var count = 0L
-        json.beginObject()
-        while (json.hasNext()) {
-            val name = json.nextName()
-            require(fields.add(name)) { "Backup contains duplicate field" }
-            when (name) {
-                "format" -> require(readText(json) == FORMAT) { "Not a notification history backup" }
-                "schemaVersion" -> require(readInteger(json) == 1L) { "Unsupported backup schema version" }
-                "appVersion" -> appVersion = readText(json)
-                "exportedAtMillis" -> exportedAt = readInteger(json)
-                "entries" -> {
-                    require(json.peek() == JsonToken.BEGIN_ARRAY) { "Backup entries must be a JSON array" }
-                    json.beginArray()
-                    while (json.hasNext()) {
-                        onEntry(readEntry(json, window))
-                        count++
+    ): NotificationHistoryBackupMetadata = readValidated(
+        input = input,
+        nowMillis = System.currentTimeMillis(),
+        onEntry = onEntry,
+    )
+
+    fun readValidated(
+        input: Reader,
+        nowMillis: Long,
+        onEntry: (NotificationHistoryBackupEntry) -> Unit = {},
+    ): NotificationHistoryBackupMetadata {
+        val maxAllowedTimestamp = saturatingAdd(nowMillis, MAX_FUTURE_TIMESTAMP_SKEW_MILLIS)
+        StrictJsonReader(
+            input = input,
+            maxStringLength = StrictJsonInput.DEFAULT_MAX_STRING_LENGTH,
+            maxNestingDepth = StrictJsonInput.DEFAULT_MAX_NESTING_DEPTH,
+        ).use { json ->
+            require(json.peek() == StrictJsonToken.BEGIN_OBJECT) { "Backup root must be a JSON object" }
+            val fields = mutableSetOf<String>()
+            var appVersion: String? = null
+            var exportedAt: Long? = null
+            var count = 0L
+            json.beginObject()
+            while (json.hasNextObjectEntry()) {
+                val name = json.nextName()
+                require(fields.add(name)) { "Backup contains duplicate field" }
+                when (name) {
+                    "format" -> require(readText(json) == FORMAT) { "Not a notification history backup" }
+                    "schemaVersion" -> require(readInteger(json) == SCHEMA_VERSION.toLong()) {
+                        "Unsupported backup schema version"
                     }
-                    json.endArray()
+                    "appVersion" -> appVersion = readText(json)
+                    "exportedAtMillis" -> {
+                        val value = readInteger(json)
+                        require(value <= maxAllowedTimestamp) { "Backup exportedAtMillis is too far in the future" }
+                        exportedAt = value
+                    }
+                    "entries" -> {
+                        require(json.peek() == StrictJsonToken.BEGIN_ARRAY) { "Backup entries must be a JSON array" }
+                        json.beginArray()
+                        while (json.hasNextArrayElement()) {
+                            onEntry(readEntry(json, maxAllowedTimestamp))
+                            count++
+                        }
+                        json.endArray()
+                    }
+                    else -> json.skipValue()
                 }
-                else -> json.skipValue()
             }
-        }
-        json.endObject()
-        require(fields.containsAll(setOf("format", "schemaVersion", "appVersion", "exportedAtMillis", "entries"))) {
-            "Backup is missing required fields"
-        }
-        require(json.peek() == JsonToken.END_DOCUMENT) { "Trailing content after backup object" }
-        NotificationHistoryBackupMetadata(appVersion!!, exportedAt!!, count)
+            json.endObject()
+            require(fields.containsAll(requiredRootFields)) { "Backup is missing required fields" }
+            json.expectEndDocument()
+            return NotificationHistoryBackupMetadata(appVersion!!, exportedAt!!, count)
         }
     }
 
-    private fun readEntry(json: JsonReader, window: CursorWindow): NotificationHistoryBackupEntry {
-        require(json.peek() == JsonToken.BEGIN_OBJECT) { "Notification record must be an object" }
+    /**
+     * Reads either a plaintext v1 history backup or an encrypted `"fluidcapsule.encrypted-backup.v1"`
+     * history backup file. Fails closed with [BackupPassphraseRequiredException] if encrypted and no
+     * passphrase was provided, or [BackupDecryptionException] on wrong passphrase / tampering.
+     */
+    fun readAuto(
+        file: File,
+        passphrase: CharArray? = null,
+        nowMillis: Long = System.currentTimeMillis(),
+        onEntry: (NotificationHistoryBackupEntry) -> Unit = {},
+    ): NotificationHistoryBackupMetadata {
+        if (file.length() > BackupEncryption.MAX_BACKUP_FILE_BYTES) {
+            throw BackupSizeLimitExceededException()
+        }
+        return if (isEncrypted(file)) {
+            val plaintext = BackupEncryption.decrypt(file, FORMAT, passphrase)
+            try {
+                utf8Reader(ByteArrayInputStream(plaintext)).use { reader ->
+                    readValidated(reader, nowMillis, onEntry)
+                }
+            } finally {
+                plaintext.fill(0)
+            }
+        } else {
+            utf8Reader(file.inputStream()).use { reader ->
+                readValidated(reader, nowMillis, onEntry)
+            }
+        }
+    }
+
+    fun readAuto(
+        content: String,
+        passphrase: CharArray? = null,
+        nowMillis: Long = System.currentTimeMillis(),
+        onEntry: (NotificationHistoryBackupEntry) -> Unit = {},
+    ): NotificationHistoryBackupMetadata {
+        if (content.length > BackupEncryption.MAX_BACKUP_FILE_BYTES) {
+            throw BackupSizeLimitExceededException()
+        }
+        return if (isEncrypted(content)) {
+            val plaintext = BackupEncryption.decrypt(content, FORMAT, passphrase)
+            try {
+                utf8Reader(ByteArrayInputStream(plaintext)).use { reader ->
+                    readValidated(reader, nowMillis, onEntry)
+                }
+            } finally {
+                plaintext.fill(0)
+            }
+        } else {
+            StringReader(content).use { reader ->
+                readValidated(reader, nowMillis, onEntry)
+            }
+        }
+    }
+
+    private fun readEntry(
+        json: StrictJsonReader,
+        maxAllowedTimestamp: Long,
+    ): NotificationHistoryBackupEntry {
+        require(json.peek() == StrictJsonToken.BEGIN_OBJECT) { "Notification record must be an object" }
         val seen = mutableSetOf<String>()
         val texts = mutableMapOf<String, String>()
         val times = mutableMapOf<String, Long>()
-        window.clear()
-        check(window.setNumColumns(textFields.size + timeFields.size) && window.allocRow())
+        var rowUtf8Bytes = 0
         json.beginObject()
-        while (json.hasNext()) {
+        while (json.hasNextObjectEntry()) {
             val name = json.nextName()
             require(seen.add(name)) { "Notification record contains duplicate field" }
             when (name) {
                 in textFields -> {
                     val value = readText(json)
-                    require(window.putString(value, 0, textFields.indexOf(name))) {
+                    rowUtf8Bytes += utf8ByteLength(value) + 1
+                    require(rowUtf8Bytes <= MAX_RECORD_UTF8_BYTES) {
                         "Single notification record exceeds CursorWindow capacity"
                     }
                     texts[name] = value
                 }
                 in timeFields -> {
                     val value = readInteger(json)
-                    require(window.putLong(value, 0, textFields.size + timeFields.indexOf(name))) {
+                    require(value <= maxAllowedTimestamp) {
+                        "Notification record timestamp '$name' is too far in the future"
+                    }
+                    rowUtf8Bytes += 8
+                    require(rowUtf8Bytes <= MAX_RECORD_UTF8_BYTES) {
                         "Single notification record exceeds CursorWindow capacity"
                     }
                     times[name] = value
@@ -152,74 +282,59 @@ object NotificationHistoryBackupCodec {
             }
         }
         json.endObject()
-        require(seen.containsAll(textFields + timeFields)) { "Notification record is missing required fields" }
+        require(seen.containsAll(requiredEntryFields)) { "Notification record is missing required fields" }
         require(texts.getValue("eventIdentity").isNotBlank()) { "Notification record missing eventIdentity" }
-        require(texts.getValue("fingerprint").matches(Regex("[a-f0-9]{64}"))) {
+        require(HEX_64_REGEX.matches(texts.getValue("fingerprint"))) {
             "Notification record has invalid fingerprint"
         }
         require(texts.getValue("sourcePackage").isNotBlank()) { "Notification record missing sourcePackage" }
         return NotificationHistoryBackupEntry(
-            texts.getValue("eventIdentity"), texts.getValue("fingerprint"),
-            texts.getValue("sourcePackage"), texts.getValue("sourceLabel"),
-            texts.getValue("title"), texts.getValue("primaryText"), texts.getValue("combinedText"),
-            times.getValue("postedAtMillis"), times.getValue("capturedAtMillis"),
-            texts.getValue("decision"), texts.getValue("decisionDetail"),
+            eventIdentity = texts.getValue("eventIdentity"),
+            fingerprint = texts.getValue("fingerprint"),
+            sourcePackage = texts.getValue("sourcePackage"),
+            sourceLabel = texts.getValue("sourceLabel"),
+            title = texts.getValue("title"),
+            primaryText = texts.getValue("primaryText"),
+            combinedText = texts.getValue("combinedText"),
+            postedAtMillis = times.getValue("postedAtMillis"),
+            capturedAtMillis = times.getValue("capturedAtMillis"),
+            decision = texts.getValue("decision"),
+            decisionDetail = texts.getValue("decisionDetail"),
         )
     }
 
-    private fun readText(json: JsonReader): String {
-        require(json.peek() == JsonToken.STRING) { "Expected string field in backup" }
+    private fun readText(json: StrictJsonReader): String {
+        require(json.peek() == StrictJsonToken.STRING) { "Expected string field in backup" }
         return json.nextString()
     }
 
-    private fun readInteger(json: JsonReader): Long {
-        require(json.peek() == JsonToken.NUMBER) { "Expected integer field in backup" }
-        val value = json.nextString()
-        require(value.matches(Regex("0|[1-9][0-9]*"))) { "Backup integer must be non-negative" }
+    private fun readInteger(json: StrictJsonReader): Long {
+        require(json.peek() == StrictJsonToken.NUMBER) { "Expected integer field in backup" }
+        val value = json.nextNumberRaw()
+        require(INT_REGEX.matches(value)) { "Backup integer must be non-negative" }
         return requireNotNull(value.toLongOrNull()) { "Backup integer out of range" }
     }
-}
 
-/** Android's JsonReader accepts illegal escapes and raw controls; validate every string, even skipped extensions. */
-private class StrictJsonInput(private val input: Reader) : Reader() {
-    private var quoted = false
-    private var escaped = false
-    private var unicodeRemaining = 0
-    private var tokenLength = 0
+    private fun saturatingAdd(a: Long, b: Long): Long =
+        if (b > 0 && a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
 
-    override fun read(buffer: CharArray, offset: Int, length: Int): Int {
-        val count = input.read(buffer, offset, length)
-        for (i in offset until offset + count.coerceAtLeast(0)) {
-            val character = buffer[i]
-            if (quoted) {
-                require(++tokenLength <= 16 * 1024 * 1024) { "Backup string field too long" }
-                when {
-                    unicodeRemaining > 0 -> {
-                        require(character in '0'..'9' || character in 'a'..'f' || character in 'A'..'F') {
-                            "Invalid Unicode escape in JSON"
-                        }
-                        unicodeRemaining--
-                    }
-                    escaped -> {
-                        escaped = false
-                        require(character in "\"\\/bfnrtu") { "Invalid JSON escape" }
-                        if (character == 'u') unicodeRemaining = 4
-                    }
-                    character == '"' -> { quoted = false; tokenLength = 0 }
-                    character == '\\' -> escaped = true
-                    else -> require(character >= ' ') { "Unescaped control character in JSON string" }
+    internal fun utf8ByteLength(value: String): Int {
+        var bytes = 0
+        var i = 0
+        val len = value.length
+        while (i < len) {
+            val ch = value[i].code
+            when {
+                ch < 0x80 -> bytes += 1
+                ch < 0x800 -> bytes += 2
+                ch in 0xD800..0xDBFF && i + 1 < len && value[i + 1].code in 0xDC00..0xDFFF -> {
+                    bytes += 4
+                    i++
                 }
-            } else if (character == '"') {
-                quoted = true
-                tokenLength = 0
-            } else if (character in "{}[],: \t\r\n") {
-                tokenLength = 0
-            } else {
-                require(++tokenLength <= 1024) { "Backup number or literal too long" }
+                else -> bytes += 3
             }
+            i++
         }
-        return count
+        return bytes
     }
-
-    override fun close() = input.close()
 }
