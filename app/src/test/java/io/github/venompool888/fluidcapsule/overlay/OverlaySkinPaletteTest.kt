@@ -3,6 +3,7 @@ package io.github.venompool888.fluidcapsule.overlay
 import android.graphics.Color
 import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import io.github.venompool888.fluidcapsule.settings.ResolvedCapsuleSkin
+import io.github.venompool888.fluidcapsule.settings.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -120,5 +121,32 @@ class OverlaySkinPaletteTest {
         assertEquals(0x5C38BDF8, samsungIsland.pillStrokeColor)
         assertEquals(1.25f, samsungIsland.pillStrokeWidthDp, 0.001f)
         assertEquals(0xFF3253FF.toInt(), samsungIsland.badgeColor)
+    }
+
+    @Test
+    fun resolveNightModeRespectsExplicitUserThemeModeOverSystemUiMode() {
+        assertTrue(OverlaySkinPalette.resolveNightMode(ThemeMode.DARK, systemNightMode = false))
+        assertTrue(OverlaySkinPalette.resolveNightMode(ThemeMode.DARK, systemNightMode = true))
+
+        assertFalse(OverlaySkinPalette.resolveNightMode(ThemeMode.LIGHT, systemNightMode = true))
+        assertFalse(OverlaySkinPalette.resolveNightMode(ThemeMode.LIGHT, systemNightMode = false))
+
+        assertTrue(OverlaySkinPalette.resolveNightMode(ThemeMode.SYSTEM, systemNightMode = true))
+        assertFalse(OverlaySkinPalette.resolveNightMode(ThemeMode.SYSTEM, systemNightMode = false))
+
+        val forcedDarkOtp = OverlaySkinPalette.forOtp(
+            skin = ResolvedCapsuleSkin.PIXEL_MINIMAL,
+            isIsland = false,
+            isNight = OverlaySkinPalette.resolveNightMode(ThemeMode.DARK, systemNightMode = false),
+            accentColor = 0xFF3253FF.toInt(),
+        )
+        val forcedLightOtp = OverlaySkinPalette.forOtp(
+            skin = ResolvedCapsuleSkin.PIXEL_MINIMAL,
+            isIsland = false,
+            isNight = OverlaySkinPalette.resolveNightMode(ThemeMode.LIGHT, systemNightMode = true),
+            accentColor = 0xFF3253FF.toInt(),
+        )
+        assertNotEquals(forcedDarkOtp.pillSurfaceColor, forcedLightOtp.pillSurfaceColor)
+        assertNotEquals(forcedDarkOtp.otpTextColor, forcedLightOtp.otpTextColor)
     }
 }

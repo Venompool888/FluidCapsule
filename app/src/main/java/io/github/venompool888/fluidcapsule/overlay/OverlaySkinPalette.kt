@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import io.github.venompool888.fluidcapsule.settings.ResolvedCapsuleSkin
+import io.github.venompool888.fluidcapsule.settings.ThemeMode
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 
 internal data class SystemMaterialYouColors(
@@ -557,9 +558,17 @@ internal object OverlaySkinPalette {
         )
     }
 
-    private fun isNightMode(context: Context): Boolean =
-        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+    internal fun resolveNightMode(themeMode: ThemeMode, systemNightMode: Boolean): Boolean = when (themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> systemNightMode
+    }
+
+    private fun isNightMode(context: Context): Boolean {
+        val systemNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+        return resolveNightMode(UserSettings.themeMode(context), systemNight)
+    }
 
     private fun darkenIfLight(color: Int): Int {
         val r = (color ushr 16) and 0xFF

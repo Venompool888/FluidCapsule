@@ -3,10 +3,36 @@ package io.github.venompool888.fluidcapsule.keepalive
 import android.app.Notification
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
 import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.publisher.NotificationFactory
+
+internal object KeepAliveForegroundGuard {
+    const val FOREGROUND_SERVICE_TYPE: Int = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+
+    /**
+     * Executes [startAction] and converts background-start / permission refusals
+     * ([IllegalStateException], [SecurityException]) into a graceful `false` result
+     * instead of crashing the process.
+     */
+    fun runStartSafely(
+        startAction: () -> Unit,
+        onRefused: (RuntimeException) -> Unit = {},
+    ): Boolean {
+        return try {
+            startAction()
+            true
+        } catch (error: IllegalStateException) {
+            onRefused(error)
+            false
+        } catch (error: SecurityException) {
+            onRefused(error)
+            false
+        }
+    }
+}
 
 class KeepAliveService : Service() {
     private var startRefused = false
@@ -23,12 +49,21 @@ class KeepAliveService : Service() {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true),
         ).build()
-        try {
-            startForeground(NotificationFactory.KEEP_ALIVE_NOTIFICATION_ID, notification)
-        } catch (error: IllegalStateException) {
-            // Android 12+ refuses foreground starts from the background (e.g. a sticky restart).
-            // Stop instead of crashing the process; opening the app or a reboot starts it again.
-            Log.w(TAG, "foreground start refused type=${error.javaClass.simpleName}")
+        val started = KeepAliveForegroundGuard.runStartSafely(
+            startAction = {
+                startForeground(
+                    NotificationFactory.KEEP_ALIVE_NOTIFICATION_ID,
+                    notification,
+                    KeepAliveForegroundGuard.FOREGROUND_SERVICE_TYPE,
+                )
+            },
+            onRefused = { error ->
+                // Android 12+/14+ can refuse foreground starts via IllegalStateException or SecurityException.
+                // Stop gracefully instead of crashing the process.
+                Log.w(TAG, "foreground start refused type=${error.javaClass.simpleName}")
+            },
+        )
+        if (!started) {
             startRefused = true
             stopSelf()
         }

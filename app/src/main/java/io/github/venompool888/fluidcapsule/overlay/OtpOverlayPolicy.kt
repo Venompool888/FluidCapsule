@@ -45,9 +45,10 @@ internal object OtpOverlayPolicy {
         onlyAlertOnce: Boolean,
         maskClipboardPreview: Boolean,
         hasAccessibilityOverlay: Boolean = false,
+        isLandscapeFullscreen: Boolean = false,
         nowMillis: Long = System.currentTimeMillis(),
     ): OtpOverlayPresentation? {
-        if (!overlayEnabled || isKeyguardLocked || !isInteractive || onlyAlertOnce) {
+        if (!overlayEnabled || isKeyguardLocked || !isInteractive || onlyAlertOnce || isLandscapeFullscreen) {
             return null
         }
         val surfaceMode = when {

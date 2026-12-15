@@ -136,6 +136,24 @@ class DownloadOverlayPolicyTest {
         assertEquals("40%", presentation.ringCenterLabel)
     }
 
+    @Test
+    fun rejectsDownloadOverlayInLandscapeFullscreen() {
+        val event = downloadEvent(downloadedBytes = 48_000_000L, totalBytes = 120_000_000L)
+        assertNull(
+            DownloadOverlayPolicy.evaluate(
+                event = event,
+                downloadCapsuleEnabled = true,
+                canDrawOverlays = true,
+                hasAccessibilityOverlay = true,
+                isKeyguardLocked = false,
+                isInteractive = true,
+                isMutedForEvent = false,
+                ringMode = DownloadRingMode.PERCENT,
+                isLandscapeFullscreen = true,
+            ),
+        )
+    }
+
     private fun downloadEvent(
         downloadedBytes: Long?,
         totalBytes: Long?,

@@ -8,10 +8,20 @@ import android.view.View
 import android.view.Window
 import android.view.WindowManager
 
+internal data class WindowRefreshRatePolicy(
+    val preferredRefreshRate: Float,
+    val frameRatePowerSavingsBalanced: Boolean,
+)
+
 internal object DisplayFrameRate {
     private const val MIN_VALID_HZ = 30f
     private const val MAX_VALID_HZ = 240f
     private const val DEFAULT_HZ = 60f
+
+    internal fun overlayRefreshRatePolicy(): WindowRefreshRatePolicy = WindowRefreshRatePolicy(
+        preferredRefreshRate = 0f,
+        frameRatePowerSavingsBalanced = true,
+    )
 
     internal fun resolveEffectiveHz(
         hardwareMaxHz: Float,
@@ -60,9 +70,19 @@ internal object DisplayFrameRate {
     }
 }
 
-fun WindowManager.LayoutParams.applyNativeRefreshRate(context: Context) {
-    preferredRefreshRate = DisplayFrameRate.resolveTargetHz(context)
-    isFrameRatePowerSavingsBalanced = false
+/**
+ * Configures a window to respect LTPO / Adaptive Refresh Rate power savings instead of
+ * persistently locking the panel to max refresh rate. Active View animations transiently
+ * boost via [View.setNativeAnimationFrameRate].
+ */
+fun WindowManager.LayoutParams.applyNativeRefreshRate(@Suppress("UNUSED_PARAMETER") context: Context) {
+    applyOverlayAdaptiveRefreshRate()
+}
+
+fun WindowManager.LayoutParams.applyOverlayAdaptiveRefreshRate() {
+    val policy = DisplayFrameRate.overlayRefreshRatePolicy()
+    preferredRefreshRate = policy.preferredRefreshRate
+    isFrameRatePowerSavingsBalanced = policy.frameRatePowerSavingsBalanced
 }
 
 fun Window.applyNativeRefreshRate(context: Context) {
@@ -75,7 +95,15 @@ fun Window.applyNativeRefreshRate(context: Context) {
 
 fun View.setNativeAnimationFrameRate(active: Boolean) {
     requestedFrameRate = if (active) {
-        DisplayFrameRate.resolveTargetHz(context)
+        View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+    } else {
+        View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE
+    }
+}
+
+fun View.setAnimationFrameRateHint(hz: Float?) {
+    requestedFrameRate = if (hz != null && hz.isFinite() && hz > 0f) {
+        hz.coerceIn(15f, 240f)
     } else {
         View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE
     }

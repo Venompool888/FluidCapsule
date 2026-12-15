@@ -268,8 +268,11 @@ class OtpOverlayPolicyTest {
         assertTrue(tallBoundingSpec.hasCenteredHole)
         assertEquals(133, tallBoundingSpec.islandHeightPx)
         assertEquals(139, tallBoundingSpec.holeDeadZoneWidthPx)
-        assertEquals(34, tallBoundingSpec.pillTopYPx)
-        assertTrue(tallBoundingSpec.pillTopYPx + tallBoundingSpec.islandHeightPx <= 200)
+        // Tall top bounding rect (0..200, width 109): physical lens sits at bottom (91..200),
+        // centerY = 200 - 109/2 = 145.5, pillTopY = round(145.5 - 133/2) = 79.
+        assertEquals(79, tallBoundingSpec.pillTopYPx)
+        assertTrue(tallBoundingSpec.pillTopYPx <= 200 - 109)
+        assertTrue(tallBoundingSpec.pillTopYPx + tallBoundingSpec.islandHeightPx >= 200)
 
         val noCutoutSpec = DynamicIslandGeometry.compute(
             screenWidthPx = 1080,
@@ -293,6 +296,24 @@ class OtpOverlayPolicyTest {
         )
         assertFalse(cornerCutoutSpec.hasCenteredHole)
         assertEquals(0, cornerCutoutSpec.holeDeadZoneWidthPx)
+    }
+
+    @Test
+    fun rejectsOtpOverlayInLandscapeFullscreen() {
+        assertNull(
+            OtpOverlayPolicy.evaluate(
+                event = baseOtpEvent(),
+                overlayEnabled = true,
+                canDrawOverlays = true,
+                isKeyguardLocked = false,
+                isInteractive = true,
+                onlyAlertOnce = false,
+                maskClipboardPreview = false,
+                hasAccessibilityOverlay = true,
+                isLandscapeFullscreen = true,
+                nowMillis = 1_000L,
+            ),
+        )
     }
 
     private fun baseOtpEvent(

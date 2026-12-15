@@ -44,8 +44,14 @@ internal object DownloadOverlayPolicy {
         isMutedForEvent: Boolean,
         ringMode: DownloadRingMode,
         locale: Locale = Locale.ENGLISH,
+        isLandscapeFullscreen: Boolean = false,
     ): DownloadOverlayPresentation? {
-        if (!downloadCapsuleEnabled || isKeyguardLocked || !isInteractive || isMutedForEvent) {
+        if (!downloadCapsuleEnabled ||
+            isKeyguardLocked ||
+            !isInteractive ||
+            isMutedForEvent ||
+            isLandscapeFullscreen
+        ) {
             return null
         }
         val progress = event.downloadProgress ?: return null
