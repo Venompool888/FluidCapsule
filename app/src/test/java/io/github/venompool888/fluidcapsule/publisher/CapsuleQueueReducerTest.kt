@@ -1,9 +1,11 @@
 package io.github.venompool888.fluidcapsule.publisher
 
 import io.github.venompool888.fluidcapsule.core.CapsuleAction
+import io.github.venompool888.fluidcapsule.core.CapsuleDownloadProgress
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
+import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -77,6 +79,80 @@ class CapsuleQueueReducerTest {
         assertFalse(ids.contains("event-0"))
         assertTrue(ids.contains("event-8"))
     }
+
+    @Test
+    fun pinsVisibleActiveDownloadAgainstConcurrentDownloadThrashingUntilCompleteDismissOrStall() {
+        val queue = CapsuleQueueReducer(downloadStallTimeoutMillis = 15_000L)
+
+        // Download A starts and becomes pinned winner.
+        assertEquals("dl-a", queue.submit(downloadEvent("dl-a", 0.10f, 1_000L), 1_000L)?.eventId)
+        // Download B starts -> A stays pinned (no A <-> B thrashing!).
+        assertEquals("dl-a", queue.submit(downloadEvent("dl-b", 0.15f, 1_200L), 1_200L)?.eventId)
+        assertEquals("dl-a", queue.submit(downloadEvent("dl-a", 0.20f, 1_500L), 1_500L)?.eventId)
+        assertEquals("dl-a", queue.submit(downloadEvent("dl-b", 0.25f, 1_800L), 1_800L)?.eventId)
+
+        // Higher-priority OTP still preempts pinned download A, and A resumes after OTP is consumed.
+        assertEquals("otp-1", queue.submit(event("otp-1", CapsuleKind.OTP, 2_000L), 2_000L)?.eventId)
+        assertEquals("dl-a", queue.removeEvent("otp-1", 2_500L)?.eventId)
+
+        // If A stalls past timeout while B actively advances, B takes over and stays pinned.
+        assertEquals("dl-b", queue.submit(downloadEvent("dl-b", 0.40f, 20_000L), 20_000L)?.eventId)
+        assertEquals("dl-b", queue.submit(downloadEvent("dl-a", 0.25f, 20_500L), 20_500L)?.eventId)
+
+        // When B is dismissed, A becomes winner again.
+        assertEquals("dl-a", queue.removeEvent("dl-b", 21_000L)?.eventId)
+
+        // When A completes and is removed, queue becomes empty.
+        assertEquals(
+            "dl-a",
+            queue.submit(downloadEvent("dl-a", 1.0f, 22_000L, status = DownloadStatus.COMPLETED), 22_000L)?.eventId,
+        )
+        assertEquals(null, queue.removeEvent("dl-a", 23_000L))
+    }
+
+    @Test
+    fun drainExpiredEventIdsReportsAllPurgedEntries() {
+        val queue = CapsuleQueueReducer()
+        queue.submit(downloadEvent("dl-short", 0.2f, createdAt = 1_000L, expiresAt = 5_000L), 1_000L)
+        queue.submit(downloadEvent("dl-long", 0.3f, createdAt = 1_500L, expiresAt = 50_000L), 1_500L)
+
+        // Submitting at t=6_000 purges dl-short internally; drainExpiredEventIds still surfaces it.
+        queue.submit(downloadEvent("dl-long", 0.4f, createdAt = 6_000L, expiresAt = 50_000L), 6_000L)
+        assertEquals(listOf("dl-short"), queue.drainExpiredEventIds(6_000L))
+        assertEquals(emptyList<String>(), queue.drainExpiredEventIds(6_000L))
+    }
+
+    private fun downloadEvent(
+        id: String,
+        fraction: Float,
+        createdAt: Long,
+        expiresAt: Long = 300_000L,
+        status: DownloadStatus = DownloadStatus.ACTIVE,
+    ) = CapsuleEvent(
+        sourcePackage = "com.android.chrome",
+        eventId = id,
+        kind = CapsuleKind.CUSTOM,
+        title = id,
+        shortText = "${(fraction * 100).toInt()}%",
+        body = id,
+        action = CapsuleAction.None,
+        privacy = CapsulePrivacy.SHOW_FULL,
+        createdAtMillis = createdAt,
+        expiresAtMillis = expiresAt,
+        dedupeKey = id,
+        progress = (fraction * 1000).toInt(),
+        progressMax = 1000,
+        downloadProgress = CapsuleDownloadProgress(
+            status = status,
+            fraction = fraction,
+            percent = (fraction * 100).toInt(),
+            downloadedBytes = null,
+            totalBytes = null,
+            etaSeconds = null,
+            itemLabel = id,
+            sessionId = 1L,
+        ),
+    )
 
     private fun event(
         id: String,

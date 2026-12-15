@@ -63,4 +63,75 @@ class NotificationStageClassifierTest {
         )!!
         assertTrue(marketing.suppress)
     }
+
+    @Test fun localSendFilenamesDoNotTriggerFalseFailedOrDoneStages() {
+        val errorLog = NotificationStageClassifier.classify(
+            NotificationStageClassifier.LOCALSEND_PACKAGE,
+            "Sending error_log.txt 45%",
+        )!!
+        assertEquals("Sync 45%", errorLog.label)
+        assertEquals(45, errorLog.progress)
+        assertFalse(errorLog.terminal)
+
+        val completeGuide = NotificationStageClassifier.classify(
+            NotificationStageClassifier.LOCALSEND_PACKAGE,
+            "Receiving complete_guide.pdf 60%",
+        )!!
+        assertEquals("Sync 60%", completeGuide.label)
+        assertEquals(60, completeGuide.progress)
+        assertFalse(completeGuide.terminal)
+
+        val receivedDocs = NotificationStageClassifier.classify(
+            NotificationStageClassifier.LOCALSEND_PACKAGE,
+            "Receiving received_docs.zip",
+        )!!
+        assertEquals("Sending", receivedDocs.label)
+        assertTrue(receivedDocs.indeterminate)
+        assertFalse(receivedDocs.terminal)
+
+        val zhFailedFile = NotificationStageClassifier.classify(
+            NotificationStageClassifier.LOCALSEND_PACKAGE,
+            "正在发送 失败记录.txt 30%",
+            locale = Locale.SIMPLIFIED_CHINESE,
+        )!!
+        assertEquals("传输中 30%", zhFailedFile.label)
+        assertFalse(zhFailedFile.terminal)
+
+        // Real failures and completions still classify as terminal.
+        val realFail = NotificationStageClassifier.classify(
+            NotificationStageClassifier.LOCALSEND_PACKAGE,
+            "Transfer failed: error_log.txt",
+        )!!
+        assertEquals("Failed", realFail.label)
+        assertTrue(realFail.terminal)
+
+        val realDone = NotificationStageClassifier.classify(
+            NotificationStageClassifier.LOCALSEND_PACKAGE,
+            "Received holiday.zip",
+        )!!
+        assertEquals("Done", realDone.label)
+        assertEquals(100, realDone.progress)
+        assertTrue(realDone.terminal)
+    }
+
+    @Test fun meituanTransactionalMemberSetMealsAreNotOverSuppressed() {
+        listOf(
+            "您的外卖订单（会员套餐）已下单，预计25分钟送达",
+            "您购买的会员套餐已核销，祝您用餐愉快",
+            "会员套餐退款已原路退回",
+            "您的餐品：尊享会员套餐请准备取餐",
+        ).forEach { transactional ->
+            val result = NotificationStageClassifier.classify(
+                NotificationStageClassifier.MEITUAN_PACKAGE,
+                transactional,
+            )
+            assertFalse("Should not suppress transactional notice: $transactional", result?.suppress == true)
+        }
+
+        val memberPromo = NotificationStageClassifier.classify(
+            NotificationStageClassifier.MEITUAN_PACKAGE,
+            "开通会员享天天领红包福利",
+        )!!
+        assertTrue(memberPromo.suppress)
+    }
 }

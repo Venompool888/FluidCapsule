@@ -201,4 +201,57 @@ class VerificationLinkParserTest {
             "Ваш заказ готов к выдаче: https://example.test/order/42",
         ).forEach { assertNull(it, VerificationLinkParser.parse(it)) }
     }
+
+    @Test
+    fun stopsUrlAtCjkBoundaryAndDisambiguatesVerificationHostOrPathFromGenericUrls() {
+        assertEquals(
+            "https://example.com/v",
+            VerificationLinkParser.parse("请点击https://example.com/v完成验证")?.url,
+        )
+        assertEquals(
+            "https://example.com/confirm?token=abc",
+            VerificationLinkParser.parse("请打开https://example.com/confirm?token=abc完成邮箱验证")?.url,
+        )
+
+        // When >1 URL exists and exactly one clearly matches a verification host/path, select it.
+        assertEquals(
+            "https://auth.acme.test/verify?token=abc",
+            VerificationLinkParser.parse(
+                "Verify your email for https://acme.test by clicking https://auth.acme.test/verify?token=abc",
+            )?.url,
+        )
+        assertEquals(
+            "https://acme.test/activate/xyz",
+            VerificationLinkParser.parse(
+                "Activate your account at https://acme.test/activate/xyz (powered by https://acme.test)",
+            )?.url,
+        )
+    }
+
+    @Test
+    fun fixesNonRequestLeadAndSuppressesUrlLessMarketingPromotions() {
+        listOf(
+            "How to quickly verify your account: https://example.test/help",
+            "You don't have to verify your account: https://example.test/info",
+            "We will never ask you to verify your account via email.",
+            "If this wasn't you, please verify your identity in settings.",
+            "您已成功验证您的邮箱",
+            "无需再验证您的邮箱",
+            "Пожалуйста, не нужно подтверждать ваш email.",
+            // URL-less promotional / marketing notices must not become priority-90 VERIFICATION.
+            "立即激活您的会员账户，享限时红包优惠！",
+            "Activate your account today for a 50% off coupon!",
+            "Подтвердите аккаунт и получите скидку 20% по промокоду",
+        ).forEach { rejected ->
+            assertNull("Should reject: $rejected", VerificationLinkParser.parse(rejected))
+        }
+
+        // A negative warning in an earlier sentence must not suppress a real request in the next sentence.
+        assertEquals(
+            "https://auth.example.test/verify?token=ok",
+            VerificationLinkParser.parse(
+                "If you didn't request this, ignore it. Please verify your email: https://auth.example.test/verify?token=ok",
+            )?.url,
+        )
+    }
 }

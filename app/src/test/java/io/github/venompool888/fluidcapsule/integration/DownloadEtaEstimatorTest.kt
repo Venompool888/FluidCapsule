@@ -47,6 +47,48 @@ class DownloadEtaEstimatorTest {
     }
 
     @Test
+    fun explicitEtaWithoutFractionAdvanceDoesNotSkewSubsequentEstimatedRate() {
+        val estimator = DownloadEtaEstimator()
+
+        // Baseline: 20% at t=0s with explicit ETA 30s.
+        assertEquals(30L, estimator.update("dl-rate", 0.20f, explicitEtaSeconds = 30L, nowMillis = 0L))
+        // Repeated ticks with explicit ETA while fraction stays 0.20 must NOT advance lastAdvanceMillis.
+        assertEquals(28L, estimator.update("dl-rate", 0.20f, explicitEtaSeconds = 28L, nowMillis = 2_000L))
+        assertEquals(26L, estimator.update("dl-rate", 0.20f, explicitEtaSeconds = 26L, nowMillis = 4_900L))
+
+        // At t=5.0s, fraction moves from 0.20 -> 0.30 (+0.10 over 5.0s = 0.02/s -> 0.70 / 0.02 = 35s).
+        // If lastAdvanceMillis had been pushed to 4_900L, dt would be 100ms (< 250ms) and return stale 26L!
+        assertEquals(35L, estimator.update("dl-rate", 0.30f, explicitEtaSeconds = null, nowMillis = 5_000L))
+    }
+
+    @Test
+    fun usesInjectedMonotonicClockAndHandlesConcurrentUpdatesSafely() {
+        var monotonicNow = 10_000L
+        val estimator = DownloadEtaEstimator(monotonicClockMillis = { monotonicNow })
+
+        assertNull(estimator.update("dl-clock", 0.10f, explicitEtaSeconds = null))
+        monotonicNow += 1_000L
+        assertEquals(8L, estimator.update("dl-clock", 0.20f, explicitEtaSeconds = null))
+
+        // Stress concurrent updates on the same key across multiple threads.
+        val threads = (0 until 4).map { worker ->
+            Thread {
+                for (step in 1..50) {
+                    val fraction = (step / 60f).coerceIn(0.01f, 0.98f)
+                    estimator.update(
+                        key = "dl-concurrent",
+                        fraction = fraction,
+                        explicitEtaSeconds = if (worker % 2 == 0) 20L else null,
+                        nowMillis = step * 300L,
+                    )
+                }
+            }
+        }
+        threads.forEach(Thread::start)
+        threads.forEach(Thread::join)
+    }
+
+    @Test
     fun formatsEtaCompactAndRingCenterAcrossModes() {
         assertEquals("Downloading", DownloadDisplayFormatter.formatEtaCompact(null, DownloadStatus.ACTIVE, indeterminate = true))
         assertEquals("Calculating", DownloadDisplayFormatter.formatEtaCompact(null, DownloadStatus.ACTIVE, indeterminate = false))

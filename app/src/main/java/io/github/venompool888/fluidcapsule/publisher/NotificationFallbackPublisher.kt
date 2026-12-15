@@ -6,14 +6,12 @@ import android.content.Context
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 
 object NotificationFallbackPublisher : CapsulePublisher {
-    override fun publish(
+    private fun buildNotification(
         context: Context,
         event: CapsuleEvent,
         onlyAlertOnce: Boolean,
         suppressHeadsUp: Boolean,
-    ): PublishResult {
-        NotificationFactory.ensureChannels(context)
-        val manager = context.getSystemService(NotificationManager::class.java)
+    ): Notification {
         val builder = NotificationFactory.baseBuilder(
             context = context,
             event = event,
@@ -34,10 +32,38 @@ object NotificationFallbackPublisher : CapsulePublisher {
                 builder.setStyle(Notification.BigTextStyle().bigText(bigText))
             }
         }
-        manager.notify(
-            NotificationFactory.CAPSULE_NOTIFICATION_ID,
-            builder.build(),
+        return builder.build()
+    }
+
+    override fun publish(
+        context: Context,
+        event: CapsuleEvent,
+        onlyAlertOnce: Boolean,
+        suppressHeadsUp: Boolean,
+    ): PublishResult {
+        NotificationFactory.ensureChannels(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+            ?: return PublishResult("NOTIFICATION_FALLBACK", "no_notification_manager")
+        val outcome = NotificationFactory.notifyWithFallbackIcon(
+            notifyPrimary = {
+                manager.notify(
+                    NotificationFactory.CAPSULE_NOTIFICATION_ID,
+                    buildNotification(context, event, onlyAlertOnce, suppressHeadsUp),
+                )
+            },
+            notifyFallback = {
+                val fallbackEvent = event.copy(sourceSmallIcon = null, sourceLargeIcon = null)
+                manager.notify(
+                    NotificationFactory.CAPSULE_NOTIFICATION_ID,
+                    buildNotification(context, fallbackEvent, onlyAlertOnce, suppressHeadsUp),
+                )
+            },
         )
-        return PublishResult("NOTIFICATION_FALLBACK", "posted")
+        val detail = when (outcome) {
+            NotifyOutcome.PRIMARY_POSTED -> "posted"
+            NotifyOutcome.FALLBACK_ICON_POSTED -> "posted_fallback_icon"
+            NotifyOutcome.FAILED -> "notify_failed"
+        }
+        return PublishResult("NOTIFICATION_FALLBACK", detail)
     }
 }

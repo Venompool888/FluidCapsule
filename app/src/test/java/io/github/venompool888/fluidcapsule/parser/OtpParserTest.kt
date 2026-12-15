@@ -367,4 +367,83 @@ class OtpParserTest {
             "Никому не сообщайте код подтверждения из СМС.",
         ).forEach { assertEquals(it, OtpParseResult.None, OtpParser.parse(it)) }
     }
+
+    @Test
+    fun parsesChineseAndRussianThreeThreeSegmentedCodesAndRejectsPhoneNumbers() {
+        assertEquals(
+            "123456",
+            (OtpParser.parse("【WhatsApp】您的验证码是 123-456，请勿泄露。") as OtpParseResult.Success).code,
+        )
+        assertEquals(
+            "123456",
+            (OtpParser.parse("Apple ID 验证码：123 456，请勿与他人共享。") as OtpParseResult.Success).code,
+        )
+        assertEquals(
+            "482913",
+            (OtpParser.parse("Ваш код подтверждения WhatsApp: 482-913") as OtpParseResult.Success).code,
+        )
+        assertEquals(
+            "604218",
+            (OtpParser.parse("Ваш код Apple ID: 604 218") as OtpParseResult.Success).code,
+        )
+        // Multi-segment phone numbers must not be parsed as 3-3 OTPs.
+        assertEquals(OtpParseResult.None, OtpParser.parse("Verification support: call 0412 345 678"))
+        assertEquals(OtpParseResult.None, OtpParser.parse("Verification support: 123-456-7890"))
+    }
+
+    @Test
+    fun rejectsUppercaseUnitsCurrencySymbolsZipErrorCardEndingAndRussianNonAuthCodes() {
+        listOf(
+            "Your security code: 100MB",
+            "Verification code scheduled at 10AM",
+            "Your passcode before October 31ST",
+            "Confirm your $4829 payment for code review",
+            "Payment of €4829 was authorized with your security code",
+            "Balance £4829 after login",
+            "Amount ₹4829 debited from account. Security code reminder.",
+            "Amount ₩50000 paid. Do not share your PIN.",
+            "Verify your ZIP code 90210",
+            "Postal code: 4000",
+            "Authentication failed. Error code: 5004",
+            "Your card ending in 4829 was verified for login",
+            "Код ошибки 5004 при входе в аккаунт",
+            "Код получения заказа: 482913",
+            "Код выдачи 482913 в пункте выдачи",
+            "Почтовый индекс: 101000. Код отделения.",
+            "Код подразделения 770-001",
+            "Карта **4829: код не требуется",
+        ).forEach { message ->
+            assertEquals("Should reject non-OTP: $message", OtpParseResult.None, OtpParser.parse(message))
+        }
+
+        // Valid OTPs coexisting with money or card endings must still succeed.
+        assertEquals(
+            "482913",
+            (OtpParser.parse("Confirm your $1500 payment. Your verification code is 482913.") as OtpParseResult.Success).code,
+        )
+        assertEquals(
+            "918273",
+            (OtpParser.parse("Card ending in 4829: your verification code is 918273") as OtpParseResult.Success).code,
+        )
+        assertEquals(
+            "918273",
+            (OtpParser.parse("Карта *4829: код подтверждения 918273") as OtpParseResult.Success).code,
+        )
+    }
+
+    @Test
+    fun parsesLargePathologicalInputQuicklyWithoutQuadraticRegexRescanning() {
+        val hugeNoise = buildString {
+            append("Your verification code is 482913. ")
+            repeat(2_000) { idx ->
+                append("item ${1000 + idx} https://example.test/$idx 2026-08-09 call 10086 ")
+            }
+        }
+        val startNanos = System.nanoTime()
+        val result = OtpParser.parse(hugeNoise)
+        val elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L
+
+        assertEquals("482913", (result as OtpParseResult.Success).code)
+        assertTrue("Expected O(N) parse under 500ms, took ${elapsedMillis}ms", elapsedMillis < 500L)
+    }
 }

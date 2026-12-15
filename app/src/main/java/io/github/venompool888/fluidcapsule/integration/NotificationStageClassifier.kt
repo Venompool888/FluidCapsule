@@ -21,13 +21,15 @@ object NotificationStageClassifier {
     private fun classifyLocalSend(text: String, bucket: AppLocaleBucket): NotificationStage? {
         val normalized = text.lowercase()
         val percent = PERCENT.find(normalized)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
+        // Strip filename tokens (e.g. "error_log.txt", "complete_guide.pdf", "失败记录.zip") so
+        // filenames containing words like "error", "failed", or "complete" never misclassify an
+        // active transfer as terminal Failed or Done.
+        val statusText = FILENAME_TOKEN.replace(normalized, " ")
+        val isActiveTransfer = LOCALSEND_ACTIVE_REGEX.containsMatchIn(statusText)
+        val isFailed = LOCALSEND_FAILED_REGEX.containsMatchIn(statusText)
+        val isCompleted = LOCALSEND_COMPLETED_REGEX.containsMatchIn(statusText)
         return when {
-            containsAny(
-                normalized,
-                "failed", "error", "cancelled", "canceled",
-                "失败", "错误", "已取消",
-                "ошибка", "сбой", "отменено", "не удалось",
-            ) -> NotificationStage(
+            isFailed -> NotificationStage(
                 label = when (bucket) {
                     AppLocaleBucket.ZH -> "传输失败"
                     AppLocaleBucket.RU -> "Сбой"
@@ -36,12 +38,7 @@ object NotificationStageClassifier {
                 progress = percent,
                 terminal = true,
             )
-            containsAny(
-                normalized,
-                "completed", "complete", "finished", "received",
-                "成功", "已完成", "接收完成",
-                "завершено", "завершена", "получено", "получена", "отправлено", "отправлена", "готово",
-            ) -> NotificationStage(
+            isCompleted && !(isActiveTransfer && percent != null && percent < 100) -> NotificationStage(
                 label = when (bucket) {
                     AppLocaleBucket.ZH -> "传输完成"
                     AppLocaleBucket.RU -> "Готово"
@@ -59,12 +56,7 @@ object NotificationStageClassifier {
                 progress = percent,
                 terminal = false,
             )
-            containsAny(
-                normalized,
-                "incoming", "receive request", "accept",
-                "传入", "接收请求", "是否接收",
-                "входящий", "принять", "запрос",
-            ) -> NotificationStage(
+            LOCALSEND_INCOMING_REGEX.containsMatchIn(statusText) -> NotificationStage(
                 label = when (bucket) {
                     AppLocaleBucket.ZH -> "接收请求"
                     AppLocaleBucket.RU -> "Приём"
@@ -73,12 +65,7 @@ object NotificationStageClassifier {
                 progress = 0,
                 terminal = false,
             )
-            containsAny(
-                normalized,
-                "sending", "receiving", "transferring",
-                "发送中", "接收中", "传输中",
-                "отправка", "получение", "передача",
-            ) -> NotificationStage(
+            isActiveTransfer -> NotificationStage(
                 label = when (bucket) {
                     AppLocaleBucket.ZH -> "传输中"
                     AppLocaleBucket.RU -> "Передача"
@@ -134,9 +121,21 @@ object NotificationStageClassifier {
             else -> null
         }
         if (orderStage != null) return orderStage
+        // Transactional order/voucher/delivery notices (e.g. "会员套餐已核销", "您的外卖订单：会员套餐")
+        // must never be suppressed as marketing spam.
         if (containsAny(
                 normalized,
-                "优惠", "红包", "领券", "限时", "特价", "秒杀", "满减", "推荐", "活动", "会员", "签到", "抽奖", "福利", "免单",
+                "订单", "外卖", "骑手", "取餐", "送达", "退款", "核销",
+                "已下单", "已支付", "待取餐", "出票", "确认收货", "餐品", "出餐",
+            )
+        ) {
+            return null
+        }
+        if (containsAny(
+                normalized,
+                "优惠", "红包", "领券", "限时", "特价", "秒杀", "满减", "推荐", "活动",
+                "开通会员", "续费会员", "会员专享", "会员日", "会员福利", "会员特权", "领会员",
+                "签到", "抽奖", "福利", "免单",
             )
         ) {
             return NotificationStage(
@@ -156,6 +155,27 @@ object NotificationStageClassifier {
     private fun containsAny(text: String, vararg needles: String) = needles.any(text::contains)
 
     private val PERCENT = Regex("(\\d{1,3})\\s*%")
+    private val FILENAME_TOKEN = Regex("[^\\s/\\\\:：,，;；()\\[\\]{}\"']+\\.[a-z0-9]{1,8}(?![a-z0-9_])")
+    private val LOCALSEND_FAILED_REGEX = Regex(
+        "\\b(?:failed|error|cancelled|canceled)\\b|" +
+            "失败|错误|已取消|" +
+            "(?<![а-яё])(?:ошибка|сбой|отменено|не\\s+удалось)(?![а-яё])",
+    )
+    private val LOCALSEND_COMPLETED_REGEX = Regex(
+        "\\b(?:completed|complete|finished|received)\\b|" +
+            "成功|已完成|接收完成|传输完成|发送完成|" +
+            "(?<![а-яё])(?:завершено|завершена|получено|получена|отправлено|отправлена|готово)(?![а-яё])",
+    )
+    private val LOCALSEND_INCOMING_REGEX = Regex(
+        "\\b(?:incoming|receive\\s+request|accept)\\b|" +
+            "传入|接收请求|是否接收|" +
+            "(?<![а-яё])(?:входящий|принять|запрос)(?![а-яё])",
+    )
+    private val LOCALSEND_ACTIVE_REGEX = Regex(
+        "\\b(?:sending|receiving|transferring)\\b|" +
+            "发送中|接收中|传输中|" +
+            "(?<![а-яё])(?:отправка|получение|передача)(?![а-яё])",
+    )
 }
 
 data class NotificationStage(

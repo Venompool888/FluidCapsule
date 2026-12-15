@@ -7,11 +7,15 @@ import org.junit.Test
 
 class NotificationDeviceProfileTest {
     @Test
-    fun oppoKeepsItsExistingPresentation() {
+    fun oppoOnePlusAndRealmeUseColorOsPresentation() {
         listOf(
             Triple("OPPO", "OPPO", "CPH2797"),
             Triple(" oppo ", "OPPO", "Find X8"),
             Triple("unknown", "oppo", "CPH2797"),
+            Triple("OnePlus", "OnePlus", "CPH2609"),
+            Triple("unknown", " oneplus ", "PJZ110"),
+            Triple("realme", "realme", "RMX3890"),
+            Triple("Realme", "unknown", "GT7 Pro"),
         ).forEach { (maker, brand, model) ->
             val profile = NotificationDeviceProfile.detect(maker, brand, model)
             assertEquals(NotificationDeviceProfile.OPPO, profile)
@@ -51,8 +55,8 @@ class NotificationDeviceProfileTest {
     fun otherDevicesDoNotInheritPixelOrOppoOverrides() {
         listOf(
             Triple("Google", "google", "Nexus 6P"),
-            Triple("OnePlus", "OnePlus", "CPH2609"),
             Triple("Xiaomi", "Redmi", "24117RK2CC"),
+            Triple("Sony", "Sony", "XQ-EC72"),
             Triple("", "", ""),
         ).forEach { (maker, brand, model) ->
             val profile = NotificationDeviceProfile.detect(maker, brand, model)

@@ -53,6 +53,20 @@ object AospLiveUpdatePublisher : CapsulePublisher {
         }
     }
 
+    internal fun resolveShortCriticalText(
+        event: CapsuleEvent,
+        hiddenOtpChipText: String,
+    ): String {
+        val raw = if (event.privacy == CapsulePrivacy.SHOW_FULL ||
+            event.kind != CapsuleKind.OTP
+        ) {
+            event.shortText
+        } else {
+            hiddenOtpChipText
+        }
+        return NotificationFactory.formatShortCriticalText(raw)
+    }
+
     internal fun buildNotification(
         context: Context,
         event: CapsuleEvent,
@@ -69,13 +83,12 @@ object AospLiveUpdatePublisher : CapsulePublisher {
             suppressHeadsUp = suppressHeadsUp,
             deviceProfile = deviceProfile,
         ).setShortCriticalText(
-            if (event.privacy == CapsulePrivacy.SHOW_FULL ||
-                event.kind != CapsuleKind.OTP
-            ) {
-                event.shortText
-            } else {
-                context.getString(io.github.venompool888.fluidcapsule.R.string.notif_otp_chip_hidden)
-            },
+            resolveShortCriticalText(
+                event = event,
+                hiddenOtpChipText = context.getString(
+                    io.github.venompool888.fluidcapsule.R.string.notif_otp_chip_hidden,
+                ),
+            ),
         )
 
         when (val style = selectStyle(event, deviceProfile)) {
@@ -115,7 +128,7 @@ object AospLiveUpdatePublisher : CapsulePublisher {
                 putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
             },
         )
-        if (Build.VERSION.SDK_INT >= 37) {
+        if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
             builder.setRequestPromotedOngoing(true)
         }
         return builder.build()
@@ -129,16 +142,37 @@ object AospLiveUpdatePublisher : CapsulePublisher {
     ): PublishResult {
         NotificationFactory.ensureChannels(context)
         val manager = context.getSystemService(NotificationManager::class.java)
+            ?: return PublishResult("AOSP_LIVE_UPDATE", "no_notification_manager")
         val notification = buildNotification(
             context = context,
             event = event,
             onlyAlertOnce = onlyAlertOnce,
             suppressHeadsUp = suppressHeadsUp,
         )
-        manager.notify(NotificationFactory.CAPSULE_NOTIFICATION_ID, notification)
+        var postedNotification = notification
+        val outcome = NotificationFactory.notifyWithFallbackIcon(
+            notifyPrimary = {
+                manager.notify(NotificationFactory.CAPSULE_NOTIFICATION_ID, notification)
+            },
+            notifyFallback = {
+                val fallback = buildNotification(
+                    context = context,
+                    event = event.copy(sourceSmallIcon = null, sourceLargeIcon = null),
+                    onlyAlertOnce = onlyAlertOnce,
+                    suppressHeadsUp = suppressHeadsUp,
+                )
+                postedNotification = fallback
+                manager.notify(NotificationFactory.CAPSULE_NOTIFICATION_ID, fallback)
+            },
+        )
+        val suffix = when (outcome) {
+            NotifyOutcome.PRIMARY_POSTED -> ""
+            NotifyOutcome.FALLBACK_ICON_POSTED -> ", fallbackIcon=true"
+            NotifyOutcome.FAILED -> ", notifyFailed=true"
+        }
         return PublishResult(
             publisher = "AOSP_LIVE_UPDATE",
-            detail = "promotable=${notification.hasPromotableCharacteristics()}, allowed=${manager.canPostPromotedNotifications()}, quiet=$suppressHeadsUp",
+            detail = "promotable=${postedNotification.hasPromotableCharacteristics()}, allowed=${manager.canPostPromotedNotifications()}, quiet=$suppressHeadsUp$suffix",
         )
     }
 

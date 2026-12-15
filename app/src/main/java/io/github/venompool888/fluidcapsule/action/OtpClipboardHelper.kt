@@ -10,7 +10,7 @@ import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 
 internal object OtpClipboardHelper {
-    private val OTP_PATTERN = Regex("[0-9A-Za-z]{4,12}")
+    private val OTP_PATTERN = Regex("(?:[0-9A-Za-z]{4,12}|[0-9A-Za-z]{3}-[0-9A-Za-z]{3})")
 
     fun isValidOtp(value: String?): Boolean = value != null && OTP_PATTERN.matches(value)
 
