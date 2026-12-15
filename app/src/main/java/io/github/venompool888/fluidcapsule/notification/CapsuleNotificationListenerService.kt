@@ -211,8 +211,17 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
 
         val normalized = NotificationNormalizer.normalize(sbn)
         val appRule = AppRuleStore.get(this, sbn.packageName)
-        val shouldRecordHistory = recordHistory &&
-            UserSettings.notificationHistoryEnabled(this) && appRule.recordHistory
+        val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(this)
+        val isDefaultSms = defaultSmsPackage != null && sbn.packageName == defaultSmsPackage
+        val isWhitelisted = NotificationWhitelist.contains(this, sbn.packageName)
+        val shouldRecordHistory = shouldRecordHistoryForNotification(
+            recordHistory = recordHistory,
+            historyEnabled = UserSettings.notificationHistoryEnabled(this),
+            appRuleRecordHistory = appRule.recordHistory,
+            isWhitelisted = isWhitelisted,
+            isDefaultSms = isDefaultSms,
+            recordNonWhitelisted = UserSettings.historyRecordNonWhitelisted(this),
+        )
         if (shouldRecordHistory) {
             runHistoryTask {
                 NotificationHistoryStore.record(applicationContext, normalized)
@@ -271,9 +280,6 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(this)
-        val isDefaultSms = defaultSmsPackage != null && sbn.packageName == defaultSmsPackage
-        val isWhitelisted = NotificationWhitelist.contains(this, sbn.packageName)
         if (!isDefaultSms && !isWhitelisted) {
             // Avoid persisting non-whitelisted package names into diagnostics preferences.
             DiagnosticsStore.markParse(this, "SKIPPED_NOT_WHITELISTED")
@@ -642,6 +648,18 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
             if (!pendingQueue.enqueue(key)) return false
             requestRebind()
             return true
+        }
+
+        internal fun shouldRecordHistoryForNotification(
+            recordHistory: Boolean,
+            historyEnabled: Boolean,
+            appRuleRecordHistory: Boolean,
+            isWhitelisted: Boolean,
+            isDefaultSms: Boolean,
+            recordNonWhitelisted: Boolean,
+        ): Boolean {
+            if (!recordHistory || !historyEnabled || !appRuleRecordHistory) return false
+            return isWhitelisted || isDefaultSms || recordNonWhitelisted
         }
 
         internal fun evaluateDownloadAppRule(

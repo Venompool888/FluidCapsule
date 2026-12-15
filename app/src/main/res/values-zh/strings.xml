@@ -716,6 +716,51 @@
     <string name="shizuku_err_disconnected">Shizuku 授权服务已断开</string>
     <string name="shizuku_err_timeout">连接 Shizuku 服务超时，请确认 Shizuku 正在运行</string>
 
+    <!-- History privacy & encrypted backups -->
+    <string name="settings_history_non_whitelisted_title">历史记录包含非白名单应用</string>
+    <string name="settings_history_non_whitelisted_summary">默认关闭，避免银行、医疗等未加入白名单的通知写入历史数据库</string>
+    <string name="snackbar_history_non_whitelisted_on">已允许历史记录保存非白名单应用通知</string>
+    <string name="snackbar_history_non_whitelisted_off">已恢复仅记录白名单应用与默认短信的历史</string>
+    <string name="history_export_encrypted_btn">加密导出备份</string>
+    <string name="history_transfer_preview_encrypted_note">\n\n已从加密备份文件成功解密。</string>
+    <string name="backup_passphrase_export_title">备份加密（可选）</string>
+    <string name="backup_passphrase_export_body">设置口令可使用 AES-256-GCM 加密保护此备份；留空则导出明文 JSON。</string>
+    <string name="backup_passphrase_label">备份口令</string>
+    <string name="backup_passphrase_confirm_label">确认口令</string>
+    <string name="backup_passphrase_mismatch">两次输入的口令不一致</string>
+    <string name="backup_passphrase_show">显示</string>
+    <string name="backup_passphrase_hide">隐藏</string>
+    <string name="backup_passphrase_export_encrypted_confirm">加密并导出</string>
+    <string name="backup_passphrase_export_plain_confirm">明文导出</string>
+    <string name="backup_passphrase_unlock_title">输入备份解密口令</string>
+    <string name="history_backup_passphrase_unlock_body">此通知历史备份已加密，请输入口令以解密并预览。</string>
+    <string name="settings_backup_passphrase_unlock_body">此设置备份已加密，请输入口令以解密并预览。</string>
+    <string name="backup_passphrase_wrong">口令错误或文件已损坏，请重试。</string>
+    <string name="backup_passphrase_unlock_action">解锁</string>
+    <string name="settings_backup_section_title">设置备份与恢复</string>
+    <string name="settings_backup_section_subtitle">应用白名单、自定义规则与常规偏好设置</string>
+    <string name="settings_backup_card_summary">支持导出或恢复应用白名单、自定义规则及常规设置，可选 AES-256-GCM 加密。绝不包含短信云同步凭据与密钥。</string>
+    <string name="settings_backup_export_btn">导出设置</string>
+    <string name="settings_backup_import_btn">导入设置</string>
+    <string name="settings_backup_exporting">正在导出设置备份…</string>
+    <string name="settings_backup_verifying">正在校验设置备份…</string>
+    <string name="settings_backup_importing">正在导入设置备份…</string>
+    <string name="settings_backup_done">设置备份操作完成</string>
+    <string name="settings_backup_failed">设置备份操作失败</string>
+    <string name="settings_backup_exported_summary">已导出设置备份（%1$d 个白名单应用，%2$d 条自定义规则）。</string>
+    <string name="settings_backup_exported_encrypted_summary">已导出加密设置备份（%1$d 个白名单应用，%2$d 条自定义规则）。</string>
+    <string name="settings_backup_import_title">导入设置备份</string>
+    <string name="settings_backup_mode_merge">合并导入</string>
+    <string name="settings_backup_mode_replace">完全覆盖</string>
+    <string name="settings_backup_mode_merge_hint">保留现有白名单与规则，仅合并新增与更新项，并更新常规设置。</string>
+    <string name="settings_backup_mode_replace_hint">使用此备份完全替换当前白名单、自定义规则与常规设置。</string>
+    <string name="settings_backup_preview_meta">来源版本 v%1$s · %2$d 个白名单应用 · %3$d 条自定义规则</string>
+    <string name="settings_backup_preview_diff_merge">变更预览：新增 %1$d 个应用、新增 %2$d 条规则、更新 %3$d 条规则。</string>
+    <string name="settings_backup_preview_diff_replace">变更预览：应用 +%1$d / -%2$d，规则新增或更新 %3$d / 移除 %4$d。</string>
+    <string name="settings_backup_import_confirm">确认导入</string>
+    <string name="settings_backup_imported_summary">设置导入完成（应用 +%1$d / -%2$d，规则应用 %3$d / 移除 %4$d）。</string>
+    <string name="settings_backup_invalid_file">无法读取设置备份：%1$s</string>
+
     <!-- Plurals -->
     <plurals name="overview_pending_permissions">
         <item quantity="other">尚有 %1$d 项权限待授权</item>

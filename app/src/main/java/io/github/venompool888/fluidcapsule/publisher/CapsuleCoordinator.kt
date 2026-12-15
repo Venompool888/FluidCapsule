@@ -9,6 +9,7 @@ import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsStore
+import io.github.venompool888.fluidcapsule.overlay.CapsuleOverlayHost
 import io.github.venompool888.fluidcapsule.overlay.DownloadCapsuleOverlayController
 import io.github.venompool888.fluidcapsule.overlay.OtpCapsuleOverlayController
 import io.github.venompool888.fluidcapsule.settings.UserSettings
@@ -172,6 +173,22 @@ internal class CapsuleCoordinatorCore(
         effects.publishDeferred(publishedEvent, suppressHeadsUp)
     }
 
+    /**
+     * Flushes any deferred system notification when [KeepAliveAccessibilityService] unbinds while
+     * an overlay owns a notification. Idempotent: if the overlay's own show-failed callback already
+     * flushed [deferredSystemNotificationEventId], this is a no-op.
+     */
+    fun flushDeferredOnAccessibilityLost(eventId: String?, now: Long, effects: CoordinatorEffects) {
+        val targetEventId = eventId?.takeIf(String::isNotBlank) ?: deferredSystemNotificationEventId ?: return
+        if (deferredSystemNotificationEventId != targetEventId) return
+        deferredSystemNotificationEventId = null
+        val winner = queue.current(now)
+        cleanupExpired(now, effects)
+        if (winner == null || winner.eventId != targetEventId || visibleEventId != targetEventId) return
+        val publishedEvent = winner.copy(expiresAtMillis = minOf(winner.expiresAtMillis, visibleUntilMillis))
+        effects.publishDeferred(publishedEvent, suppressHeadsUp = winner.downloadProgress != null)
+    }
+
     fun handleDeadline(now: Long, effects: CoordinatorEffects) {
         var winner = queue.current(now)
         cleanupExpired(now, effects)
@@ -273,6 +290,12 @@ object CapsuleCoordinator {
     private var applicationContext: Context? = null
     private val deadlineRunnable = Runnable { handleDeadline() }
 
+    init {
+        CapsuleOverlayHost.setOnAccessibilityOverlayLost { fallbackEventId ->
+            onAccessibilityOverlayLost(fallbackEventId)
+        }
+    }
+
     @Synchronized
     fun submit(context: Context, event: CapsuleEvent) {
         val appContext = context.applicationContext
@@ -326,6 +349,16 @@ object CapsuleCoordinator {
     @Synchronized
     fun onDownloadOverlayDismissedByUser(context: Context, eventId: String) {
         publishDeferredSystemNotification(context, eventId, suppressHeadsUp = true)
+    }
+
+    @Synchronized
+    fun onAccessibilityOverlayLost(eventId: String? = null) {
+        val appContext = applicationContext ?: return
+        core.flushDeferredOnAccessibilityLost(
+            eventId = eventId,
+            now = System.currentTimeMillis(),
+            effects = androidEffects(appContext),
+        )
     }
 
     private fun publishDeferredSystemNotification(

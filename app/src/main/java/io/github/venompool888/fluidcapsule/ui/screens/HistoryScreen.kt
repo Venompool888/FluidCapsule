@@ -110,6 +110,7 @@ import io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit
 import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 import io.github.venompool888.fluidcapsule.ui.components.AppIconBadge
+import io.github.venompool888.fluidcapsule.ui.components.BackupExportPassphraseDialog
 import io.github.venompool888.fluidcapsule.ui.components.ConfirmAlertDialog
 import io.github.venompool888.fluidcapsule.ui.components.RelativeTimeFormatter
 import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
@@ -152,6 +153,7 @@ fun HistoryScreen(
     onToggleRecording: (Boolean) -> Unit,
     onChangeRetentionPolicy: (HistoryRetentionPolicy) -> Unit,
     onExportHistory: () -> Unit,
+    onExportHistoryEncrypted: (CharArray?) -> Unit = {},
     onImportHistory: () -> Unit,
     onBlockedActionMessage: (String) -> Unit,
     onLoadMoreHistory: () -> Unit = {},
@@ -170,6 +172,7 @@ fun HistoryScreen(
     var pendingDeleteEntry by remember { mutableStateOf<NotificationHistoryEntry?>(null) }
     var pendingDeleteGroup by remember { mutableStateOf<NotificationHistoryAppGroup?>(null) }
     var showClearAllConfirm by remember { mutableStateOf(false) }
+    var showEncryptedExportDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -471,7 +474,7 @@ fun HistoryScreen(
                 ) { entry ->
                     HistoryEntryCard(
                         entry = entry,
-                        otpCode = historyState.entryOtps[entry.id],
+                        otpCode = historyState.entryOtps[entry.id] ?: entry.otpCode,
                         blurred = historyState.privacyBlurEnabled,
                         nested = false,
                         onClick = { selectedEntry = entry },
@@ -487,13 +490,7 @@ fun HistoryScreen(
                     item(key = "history_timeline_footer") {
                         HistoryPaginationFooter(
                             shownCount = historyState.timelineEntries.size,
-                            totalCount = if (historyState.searchQuery.isBlank() &&
-                                historyState.decisionFilter == HistoryDecisionFilter.ALL
-                            ) {
-                                historyState.totalCount
-                            } else {
-                                null
-                            },
+                            totalCount = historyState.timelineTotalMatching.takeIf { it > 0L },
                             reachedHardCap = historyState.timelineReachedHardCap,
                             isLoadingMore = historyState.isLoadingMore,
                             onLoadMore = onLoadMoreHistory,
@@ -591,7 +588,7 @@ fun HistoryScreen(
                             ) { entry ->
                                 HistoryEntryCard(
                                     entry = entry,
-                                    otpCode = historyState.entryOtps[entry.id],
+                                    otpCode = historyState.entryOtps[entry.id] ?: entry.otpCode,
                                     blurred = historyState.privacyBlurEnabled,
                                     nested = true,
                                     onClick = { selectedEntry = entry },
@@ -609,7 +606,7 @@ fun HistoryScreen(
                                 item(key = "group_footer:$pkg") {
                                     HistoryPaginationFooter(
                                         shownCount = entries.size,
-                                        totalCount = null,
+                                        totalCount = historyState.groupTotalMatching[pkg]?.takeIf { it > 0L },
                                         reachedHardCap = groupHardCap,
                                         isLoadingMore = groupLoading,
                                         onLoadMore = { onLoadMoreGroupHistory(pkg) },
@@ -627,7 +624,7 @@ fun HistoryScreen(
     selectedEntry?.let { entry ->
         HistoryDetailSheet(
             entry = entry,
-            otpCode = historyState.entryOtps[entry.id],
+            otpCode = historyState.entryOtps[entry.id] ?: entry.otpCode,
             blurred = historyState.privacyBlurEnabled,
             onDismiss = { selectedEntry = null },
             onCopyOtp = { code -> onCopyOtp(code) },
@@ -659,6 +656,13 @@ fun HistoryScreen(
             onToggleRecording = onToggleRecording,
             onChangeRetentionPolicy = onChangeRetentionPolicy,
             onExportHistory = onExportHistory,
+            onRequestEncryptedExport = {
+                if (transferState != HistoryTransferState.Idle) {
+                    onBlockedActionMessage(busyRetryMessage)
+                } else {
+                    showEncryptedExportDialog = true
+                }
+            },
             onImportHistory = onImportHistory,
             onRequestClearAll = {
                 if (transferState != HistoryTransferState.Idle) {
@@ -667,6 +671,16 @@ fun HistoryScreen(
                     showClearAllConfirm = true
                 }
             },
+        )
+    }
+
+    if (showEncryptedExportDialog) {
+        BackupExportPassphraseDialog(
+            onConfirm = { passphrase ->
+                showEncryptedExportDialog = false
+                onExportHistoryEncrypted(passphrase)
+            },
+            onDismiss = { showEncryptedExportDialog = false },
         )
     }
 
@@ -1350,6 +1364,7 @@ private fun HistoryManageSheet(
     onToggleRecording: (Boolean) -> Unit,
     onChangeRetentionPolicy: (HistoryRetentionPolicy) -> Unit,
     onExportHistory: () -> Unit,
+    onRequestEncryptedExport: () -> Unit,
     onImportHistory: () -> Unit,
     onRequestClearAll: () -> Unit,
 ) {
@@ -1397,6 +1412,7 @@ private fun HistoryManageSheet(
                     ) {
                         val statusText = when (transferState) {
                             is HistoryTransferState.Working -> transferState.message
+                            is HistoryTransferState.PassphraseRequired -> stringResource(R.string.backup_passphrase_unlock_title)
                             is HistoryTransferState.Picking -> stringResource(
                                 if (transferState.action == HistoryTransferAction.EXPORT) {
                                     R.string.history_pick_save
@@ -1625,6 +1641,28 @@ private fun HistoryManageSheet(
                         softWrap = false,
                     )
                 }
+            }
+
+            val encryptedExportInteraction = remember { MutableInteractionSource() }
+            OutlinedButton(
+                onClick = onRequestEncryptedExport,
+                enabled = !transferBusy,
+                interactionSource = encryptedExportInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScale(encryptedExportInteraction, enabled = !transferBusy),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.history_export_encrypted_btn),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
 
             val clearAllInteraction = remember { MutableInteractionSource() }

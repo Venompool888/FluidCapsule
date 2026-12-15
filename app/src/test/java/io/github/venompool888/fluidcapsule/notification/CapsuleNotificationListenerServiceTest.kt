@@ -266,4 +266,83 @@ class CapsuleNotificationListenerServiceTest {
         val excludeSubTextRule = AppRule(excludeKeywords = "background-sync")
         assertFalse(CapsuleNotificationListenerService.evaluateDownloadAppRule(excludeSubTextRule, noisyModelDownload).matches)
     }
+
+    @Test
+    fun historyRecordNonWhitelistedGatesNonWhitelistedAppsByDefaultWhilePreservingWhitelistAndDefaultSms() {
+        // Default privacy posture (recordNonWhitelisted = false): non-whitelisted banking/2FA app is NOT recorded.
+        assertFalse(
+            CapsuleNotificationListenerService.shouldRecordHistoryForNotification(
+                recordHistory = true,
+                historyEnabled = true,
+                appRuleRecordHistory = true,
+                isWhitelisted = false,
+                isDefaultSms = false,
+                recordNonWhitelisted = false,
+            ),
+        )
+        // Whitelisted app IS recorded even when recordNonWhitelisted = false.
+        assertTrue(
+            CapsuleNotificationListenerService.shouldRecordHistoryForNotification(
+                recordHistory = true,
+                historyEnabled = true,
+                appRuleRecordHistory = true,
+                isWhitelisted = true,
+                isDefaultSms = false,
+                recordNonWhitelisted = false,
+            ),
+        )
+        // Default SMS app IS recorded even when recordNonWhitelisted = false.
+        assertTrue(
+            CapsuleNotificationListenerService.shouldRecordHistoryForNotification(
+                recordHistory = true,
+                historyEnabled = true,
+                appRuleRecordHistory = true,
+                isWhitelisted = false,
+                isDefaultSms = true,
+                recordNonWhitelisted = false,
+            ),
+        )
+        // Explicit user opt-in records non-whitelisted apps too.
+        assertTrue(
+            CapsuleNotificationListenerService.shouldRecordHistoryForNotification(
+                recordHistory = true,
+                historyEnabled = true,
+                appRuleRecordHistory = true,
+                isWhitelisted = false,
+                isDefaultSms = false,
+                recordNonWhitelisted = true,
+            ),
+        )
+        // Global history disabled, per-app rule disabled, or ranking-only pass always blocks recording.
+        assertFalse(
+            CapsuleNotificationListenerService.shouldRecordHistoryForNotification(
+                recordHistory = true,
+                historyEnabled = false,
+                appRuleRecordHistory = true,
+                isWhitelisted = true,
+                isDefaultSms = true,
+                recordNonWhitelisted = true,
+            ),
+        )
+        assertFalse(
+            CapsuleNotificationListenerService.shouldRecordHistoryForNotification(
+                recordHistory = true,
+                historyEnabled = true,
+                appRuleRecordHistory = false,
+                isWhitelisted = true,
+                isDefaultSms = true,
+                recordNonWhitelisted = true,
+            ),
+        )
+        assertFalse(
+            CapsuleNotificationListenerService.shouldRecordHistoryForNotification(
+                recordHistory = false,
+                historyEnabled = true,
+                appRuleRecordHistory = true,
+                isWhitelisted = true,
+                isDefaultSms = true,
+                recordNonWhitelisted = true,
+            ),
+        )
+    }
 }

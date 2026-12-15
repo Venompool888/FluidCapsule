@@ -75,6 +75,9 @@ import io.github.venompool888.fluidcapsule.shizuku.SensitiveNotificationGrantMan
 import io.github.venompool888.fluidcapsule.shizuku.ShizukuAvailability
 import io.github.venompool888.fluidcapsule.sync.SyncRealtimeService
 import io.github.venompool888.fluidcapsule.sync.SyncSettingsActivity
+import io.github.venompool888.fluidcapsule.ui.components.BackupExportPassphraseDialog
+import io.github.venompool888.fluidcapsule.ui.components.BackupPassphraseUnlockDialog
+import io.github.venompool888.fluidcapsule.ui.components.SettingsBackupPreviewDialog
 import io.github.venompool888.fluidcapsule.ui.screens.AppsAndRulesScreen
 import io.github.venompool888.fluidcapsule.ui.screens.HistoryScreen
 import io.github.venompool888.fluidcapsule.ui.screens.OverviewScreen
@@ -83,6 +86,7 @@ import io.github.venompool888.fluidcapsule.ui.screens.SettingsScreen
 import io.github.venompool888.fluidcapsule.ui.state.MainTab
 import io.github.venompool888.fluidcapsule.ui.state.MainViewModel
 import io.github.venompool888.fluidcapsule.ui.state.PromotionSettingsLaunchResult
+import io.github.venompool888.fluidcapsule.ui.state.SettingsBackupUiState
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthChecker
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
@@ -108,6 +112,7 @@ class MainActivity : ComponentActivity() {
     private var shizukuAvailability by mutableStateOf(ShizukuAvailability.NOT_INSTALLED)
     private var showSensitiveAuthDialog by mutableStateOf(false)
     private var shizukuGrantInProgress by mutableStateOf(false)
+    private var showSettingsExportPassphraseDialog by mutableStateOf(false)
 
     private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener {
         runOnUiThread {
@@ -157,6 +162,18 @@ class MainActivity : ComponentActivity() {
         if ((viewModel.historyTransfer.state as? HistoryTransferState.Picking)?.action == HistoryTransferAction.IMPORT) {
             viewModel.historyTransfer.acceptDocument(result.data?.data.takeIf { result.resultCode == RESULT_OK })
         }
+    }
+
+    private val settingsExportDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        viewModel.exportSettingsToUri(result.data?.data.takeIf { result.resultCode == RESULT_OK })
+    }
+
+    private val settingsImportDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        viewModel.importSettingsFromUri(result.data?.data.takeIf { result.resultCode == RESULT_OK })
     }
 
     private val postNotificationPermissionLauncher = registerForActivityResult(
@@ -373,6 +390,7 @@ class MainActivity : ComponentActivity() {
         }
 
         HistoryTransferDialogHost()
+        SettingsBackupDialogHost(showMessage = showMessage)
         RuleUpdateDialogHost()
         if (showSensitiveAuthDialog) {
             SensitiveAuthDialogHost(showMessage = showMessage)
@@ -504,6 +522,9 @@ class MainActivity : ComponentActivity() {
                 viewModel.setRetentionPolicy(policy, showMessage)
             },
             onExportHistory = { pickHistoryDocument(HistoryTransferAction.EXPORT, showMessage) },
+            onExportHistoryEncrypted = { passphrase ->
+                pickHistoryDocument(HistoryTransferAction.EXPORT, showMessage, passphrase)
+            },
             onImportHistory = { pickHistoryDocument(HistoryTransferAction.IMPORT, showMessage) },
             onBlockedActionMessage = showMessage,
             onLoadMoreHistory = viewModel::loadMoreHistory,
@@ -520,6 +541,7 @@ class MainActivity : ComponentActivity() {
         val healthState by viewModel.healthState.collectAsStateWithLifecycle()
         val syncSummary by viewModel.syncSummary.collectAsStateWithLifecycle()
         val rawDiagnostics by viewModel.rawDiagnosticsText.collectAsStateWithLifecycle()
+        val settingsBackupState by viewModel.settingsBackupState.collectAsStateWithLifecycle()
         val settingsPermissionsFocusRequest by viewModel.settingsPermissionsFocusRequest.collectAsStateWithLifecycle()
 
         SettingsScreen(
@@ -590,6 +612,21 @@ class MainActivity : ComponentActivity() {
                     ),
                 )
             },
+            onToggleHistoryRecordNonWhitelisted = { checked ->
+                viewModel.setHistoryRecordNonWhitelisted(checked)
+                showMessage(
+                    getString(
+                        if (checked) {
+                            R.string.snackbar_history_non_whitelisted_on
+                        } else {
+                            R.string.snackbar_history_non_whitelisted_off
+                        },
+                    ),
+                )
+            },
+            settingsBackupState = settingsBackupState,
+            onExportSettings = { showSettingsExportPassphraseDialog = true },
+            onImportSettings = { launchSettingsImportPicker(showMessage) },
             onOpenSyncSettings = {
                 startActivity(Intent(this@MainActivity, SyncSettingsActivity::class.java))
             },
@@ -618,10 +655,66 @@ class MainActivity : ComponentActivity() {
         val transferState by viewModel.historyTransferState.collectAsStateWithLifecycle()
         HistoryTransferDialogs(
             transferState = transferState,
+            onSubmitPassphrase = { passphrase -> viewModel.historyTransfer.submitImportPassphrase(passphrase) },
             onConfirmImport = { includeExpired -> viewModel.historyTransfer.confirmImport(includeExpired) },
             onCancelPreview = { viewModel.historyTransfer.cancelPreview() },
             onAcknowledgeResult = { viewModel.historyTransfer.acknowledgeResult() },
         )
+    }
+
+    @Composable
+    private fun SettingsBackupDialogHost(showMessage: (String) -> Unit) {
+        if (showSettingsExportPassphraseDialog) {
+            BackupExportPassphraseDialog(
+                onConfirm = { passphrase ->
+                    showSettingsExportPassphraseDialog = false
+                    launchSettingsExportPicker(passphrase, showMessage)
+                },
+                onDismiss = { showSettingsExportPassphraseDialog = false },
+            )
+        }
+        val backupState by viewModel.settingsBackupState.collectAsStateWithLifecycle()
+        when (val state = backupState) {
+            is SettingsBackupUiState.PassphraseRequired -> {
+                BackupPassphraseUnlockDialog(
+                    bodyText = stringResource(R.string.settings_backup_passphrase_unlock_body),
+                    wrongPassphrase = state.wrongPassphrase,
+                    onSubmit = viewModel::submitSettingsImportPassphrase,
+                    onDismiss = viewModel::cancelSettingsBackup,
+                )
+            }
+            is SettingsBackupUiState.Preview -> {
+                SettingsBackupPreviewDialog(
+                    state = state,
+                    onSelectMode = viewModel::setSettingsImportMode,
+                    onConfirm = viewModel::confirmSettingsImport,
+                    onDismiss = viewModel::cancelSettingsBackup,
+                )
+            }
+            is SettingsBackupUiState.Finished -> {
+                AlertDialog(
+                    onDismissRequest = viewModel::acknowledgeSettingsBackupResult,
+                    title = {
+                        Text(
+                            stringResource(
+                                if (state.success) {
+                                    R.string.settings_backup_done
+                                } else {
+                                    R.string.settings_backup_failed
+                                },
+                            ),
+                        )
+                    },
+                    text = { Text(state.message) },
+                    confirmButton = {
+                        TextButton(onClick = viewModel::acknowledgeSettingsBackupResult) {
+                            Text(stringResource(R.string.common_confirm))
+                        }
+                    },
+                )
+            }
+            else -> Unit
+        }
     }
 
     @Composable
@@ -774,8 +867,14 @@ class MainActivity : ComponentActivity() {
     private fun pickHistoryDocument(
         action: HistoryTransferAction,
         showMessage: (String) -> Unit,
+        exportPassphrase: CharArray? = null,
     ) {
-        if (!viewModel.historyTransfer.beginPicking(action)) return
+        val started = if (action == HistoryTransferAction.EXPORT && exportPassphrase != null && exportPassphrase.isNotEmpty()) {
+            viewModel.historyTransfer.beginExport(exportPassphrase)
+        } else {
+            viewModel.historyTransfer.beginPicking(action)
+        }
+        if (!started) return
         val exporting = action == HistoryTransferAction.EXPORT
         val intent = Intent(
             if (exporting) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT,
@@ -798,6 +897,43 @@ class MainActivity : ComponentActivity() {
             showMessage(getString(R.string.snackbar_file_picker_unavailable))
         } catch (_: SecurityException) {
             viewModel.historyTransfer.acceptDocument(null)
+            showMessage(getString(R.string.snackbar_file_picker_denied))
+        }
+    }
+
+    private fun launchSettingsExportPicker(
+        passphrase: CharArray?,
+        showMessage: (String) -> Unit,
+    ) {
+        if (!viewModel.prepareSettingsExport(passphrase)) return
+        val date = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "FluidCapsule-settings-$date.json")
+        }
+        try {
+            settingsExportDocumentLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            viewModel.cancelPendingSettingsExport()
+            showMessage(getString(R.string.snackbar_file_picker_unavailable))
+        } catch (_: SecurityException) {
+            viewModel.cancelPendingSettingsExport()
+            showMessage(getString(R.string.snackbar_file_picker_denied))
+        }
+    }
+
+    private fun launchSettingsImportPicker(showMessage: (String) -> Unit) {
+        if (viewModel.settingsBackupState.value.isBusy) return
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+        }
+        try {
+            settingsImportDocumentLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            showMessage(getString(R.string.snackbar_file_picker_unavailable))
+        } catch (_: SecurityException) {
             showMessage(getString(R.string.snackbar_file_picker_denied))
         }
     }
@@ -903,6 +1039,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HistoryTransferDialogs(
     transferState: HistoryTransferState,
+    onSubmitPassphrase: (CharArray) -> Unit,
     onConfirmImport: (Boolean) -> Unit,
     onCancelPreview: () -> Unit,
     onAcknowledgeResult: () -> Unit,
@@ -910,6 +1047,14 @@ private fun HistoryTransferDialogs(
     val context = LocalContext.current
     val locale = context.activeLocale()
     when (transferState) {
+        is HistoryTransferState.PassphraseRequired -> {
+            BackupPassphraseUnlockDialog(
+                bodyText = stringResource(R.string.history_backup_passphrase_unlock_body),
+                wrongPassphrase = transferState.wrongPassphrase,
+                onSubmit = onSubmitPassphrase,
+                onDismiss = onCancelPreview,
+            )
+        }
         is HistoryTransferState.Preview -> {
             val expired = transferState.expired > 0
             val summary = stringResource(
@@ -917,7 +1062,11 @@ private fun HistoryTransferDialogs(
                 transferState.metadata.count,
                 transferState.policy.localizedLabel(locale),
                 transferState.expired,
-            )
+            ) + if (transferState.encrypted) {
+                stringResource(R.string.history_transfer_preview_encrypted_note)
+            } else {
+                ""
+            }
             val message = if (expired) {
                 summary + stringResource(R.string.history_transfer_preview_forever_hint)
             } else {

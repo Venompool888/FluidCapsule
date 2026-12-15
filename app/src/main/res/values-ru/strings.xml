@@ -716,6 +716,51 @@
     <string name="shizuku_err_disconnected">Служба Shizuku отключена</string>
     <string name="shizuku_err_timeout">Таймаут подключения к Shizuku; проверьте запуск службы</string>
 
+    <!-- History privacy & encrypted backups -->
+    <string name="settings_history_non_whitelisted_title">Записывать приложения вне белого списка</string>
+    <string name="settings_history_non_whitelisted_summary">По умолчанию выключено, чтобы уведомления банков и других приложений вне белого списка не сохранялись в историю</string>
+    <string name="snackbar_history_non_whitelisted_on">История теперь записывает и приложения вне белого списка</string>
+    <string name="snackbar_history_non_whitelisted_off">История теперь записывает только белый список и SMS по умолчанию</string>
+    <string name="history_export_encrypted_btn">Зашифрованный экспорт</string>
+    <string name="history_transfer_preview_encrypted_note">\n\nАрхив успешно расшифрован.</string>
+    <string name="backup_passphrase_export_title">Шифрование копии (необязательно)</string>
+    <string name="backup_passphrase_export_body">Задайте пароль для шифрования AES-256-GCM или оставьте пустым для экспорта обычного JSON.</string>
+    <string name="backup_passphrase_label">Пароль</string>
+    <string name="backup_passphrase_confirm_label">Подтвердите пароль</string>
+    <string name="backup_passphrase_mismatch">Пароли не совпадают</string>
+    <string name="backup_passphrase_show">Показать</string>
+    <string name="backup_passphrase_hide">Скрыть</string>
+    <string name="backup_passphrase_export_encrypted_confirm">Зашифровать и экспортировать</string>
+    <string name="backup_passphrase_export_plain_confirm">Экспорт без шифрования</string>
+    <string name="backup_passphrase_unlock_title">Введите пароль копии</string>
+    <string name="history_backup_passphrase_unlock_body">Эта резервная копия истории зашифрована. Введите пароль для расшифровки и предпросмотра.</string>
+    <string name="settings_backup_passphrase_unlock_body">Эта резервная копия настроек зашифрована. Введите пароль для расшифровки и предпросмотра.</string>
+    <string name="backup_passphrase_wrong">Неверный пароль. Попробуйте снова.</string>
+    <string name="backup_passphrase_unlock_action">Расшифровать</string>
+    <string name="settings_backup_section_title">Резервная копия настроек</string>
+    <string name="settings_backup_section_subtitle">Белый список, правила приложений и общие параметры</string>
+    <string name="settings_backup_card_summary">Экспорт и восстановление белого списка, правил приложений и обычных настроек с опциональным шифрованием AES-256-GCM. Учётные данные и ключи синхронизации SMS никогда не включаются.</string>
+    <string name="settings_backup_export_btn">Экспорт настроек</string>
+    <string name="settings_backup_import_btn">Импорт настроек</string>
+    <string name="settings_backup_exporting">Экспорт резервной копии настроек…</string>
+    <string name="settings_backup_verifying">Проверка резервной копии настроек…</string>
+    <string name="settings_backup_importing">Применение резервной копии настроек…</string>
+    <string name="settings_backup_done">Операция завершена</string>
+    <string name="settings_backup_failed">Ошибка резервного копирования</string>
+    <string name="settings_backup_exported_summary">Настройки экспортированы (белый список: %1$d, правил: %2$d).</string>
+    <string name="settings_backup_exported_encrypted_summary">Зашифрованные настройки экспортированы (белый список: %1$d, правил: %2$d).</string>
+    <string name="settings_backup_import_title">Импорт настроек</string>
+    <string name="settings_backup_mode_merge">Объединить</string>
+    <string name="settings_backup_mode_replace">Заменить</string>
+    <string name="settings_backup_mode_merge_hint">Добавляет новые приложения и правила, сохраняя текущие; обновляет общие настройки.</string>
+    <string name="settings_backup_mode_replace_hint">Полностью заменяет текущий белый список, правила и общие настройки из копии.</string>
+    <string name="settings_backup_preview_meta">Копия v%1$s · белый список: %2$d · правил: %3$d</string>
+    <string name="settings_backup_preview_diff_merge">Изменения: +%1$d прил., +%2$d новых правил, %3$d обновлено.</string>
+    <string name="settings_backup_preview_diff_replace">Изменения: прил. +%1$d / -%2$d, правил доб./обн.: %3$d, удалено: -%4$d.</string>
+    <string name="settings_backup_import_confirm">Применить</string>
+    <string name="settings_backup_imported_summary">Настройки импортированы (прил. +%1$d / -%2$d, правил применено: %3$d, удалено: -%4$d).</string>
+    <string name="settings_backup_invalid_file">Не удалось прочитать резервную копию настроек: %1$s</string>
+
     <!-- Plurals -->
     <plurals name="overview_pending_permissions">
         <item quantity="one">Ожидает прав: %1$d</item>

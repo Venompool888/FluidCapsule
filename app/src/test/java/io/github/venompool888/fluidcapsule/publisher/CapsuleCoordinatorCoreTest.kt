@@ -22,6 +22,7 @@ class CapsuleCoordinatorCoreTest {
         val clearedMuted = mutableListOf<String>()
         val removedActions = mutableListOf<String>()
         val morphRequests = mutableListOf<Pair<String, (String) -> Unit>>()
+        val deferredPublished = mutableListOf<Pair<String, Boolean>>()
         var cancelAllCount = 0
         var lastScheduledDelayMs: Long? = null
 
@@ -54,7 +55,9 @@ class CapsuleCoordinatorCoreTest {
                 activeDownloads.clear()
             }
         }
-        override fun publishDeferred(publishedEvent: CapsuleEvent, suppressHeadsUp: Boolean) = Unit
+        override fun publishDeferred(publishedEvent: CapsuleEvent, suppressHeadsUp: Boolean) {
+            deferredPublished += publishedEvent.eventId to suppressHeadsUp
+        }
         override fun cancelAll() {
             cancelAllCount++
             activeOtps.clear()
@@ -187,6 +190,40 @@ class CapsuleCoordinatorCoreTest {
         )
         assertEquals("otp-1", core.visibleEventId)
         assertEquals(2, effects.rendered.size)
+    }
+
+    @Test
+    fun accessibilityOverlayLostFlushesDeferredNotificationOnceWithoutDoublePublish() {
+        val core = CapsuleCoordinatorCore()
+        val effects = FakeEffects()
+
+        // OTP overlay defers the system notification.
+        core.submit(otpEvent("otp-1", createdAt = 1_000L, expiresAt = 61_000L), 1_000L, effects)
+        core.deferredSystemNotificationEventId = "otp-1"
+
+        // Accessibility unbinds with null fallbackEventId (e.g., race before attach completed):
+        // coordinator still flushes the deferred OTP notification with heads-up enabled.
+        core.flushDeferredOnAccessibilityLost(eventId = null, now = 2_000L, effects = effects)
+        assertNull(core.deferredSystemNotificationEventId)
+        assertEquals(listOf("otp-1" to false), effects.deferredPublished)
+
+        // Repeated callback (idempotency when onShowFailed already fired) must NOT double-publish.
+        core.flushDeferredOnAccessibilityLost(eventId = "otp-1", now = 2_050L, effects = effects)
+        assertEquals(listOf("otp-1" to false), effects.deferredPublished)
+
+        // Download overlay defers system notification and flushes quietly (suppressHeadsUp = true).
+        core.consume("otp-1", now = 3_000L, effects = effects)
+        core.submit(downloadEvent("dl-1", fraction = 0.4f, createdAt = 3_500L, expiresAt = 63_500L), 3_500L, effects)
+        core.deferredSystemNotificationEventId = "dl-1"
+        core.flushDeferredOnAccessibilityLost(eventId = "dl-1", now = 4_000L, effects = effects)
+        assertNull(core.deferredSystemNotificationEventId)
+        assertEquals(listOf("otp-1" to false, "dl-1" to true), effects.deferredPublished)
+
+        // If onShowFailed (publishDeferred) already flushed first, accessibility-lost is a no-op.
+        core.deferredSystemNotificationEventId = "dl-1"
+        core.publishDeferred("dl-1", now = 4_500L, suppressHeadsUp = true, effects = effects)
+        core.flushDeferredOnAccessibilityLost(eventId = "dl-1", now = 4_501L, effects = effects)
+        assertEquals(3, effects.deferredPublished.size)
     }
 
     private fun downloadEvent(

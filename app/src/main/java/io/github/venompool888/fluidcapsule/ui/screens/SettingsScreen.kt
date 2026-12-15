@@ -38,11 +38,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -96,6 +98,7 @@ import io.github.venompool888.fluidcapsule.ui.motion.Motion
 import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
 import io.github.venompool888.fluidcapsule.ui.motion.pressScale
 import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
+import io.github.venompool888.fluidcapsule.ui.state.SettingsBackupUiState
 import io.github.venompool888.fluidcapsule.ui.state.SettingsUiState
 import io.github.venompool888.fluidcapsule.ui.state.SyncSummaryState
 import io.github.venompool888.fluidcapsule.ui.state.SystemHealthChecker
@@ -127,6 +130,10 @@ fun SettingsScreen(
     onSelectDownloadRingMode: (DownloadRingMode) -> Unit,
     onToggleMaskClipboard: (Boolean) -> Unit,
     onToggleShowWhitelistContent: (Boolean) -> Unit,
+    onToggleHistoryRecordNonWhitelisted: (Boolean) -> Unit = {},
+    settingsBackupState: SettingsBackupUiState = SettingsBackupUiState.Idle,
+    onExportSettings: () -> Unit = {},
+    onImportSettings: () -> Unit = {},
     onOpenSyncSettings: () -> Unit,
     onToggleKeepAlive: (Boolean) -> Unit,
     onRequestPostNotificationsOrOpenSettings: () -> Unit,
@@ -596,6 +603,13 @@ fun SettingsScreen(
                 checked = settingsState.showWhitelistContent,
                 onCheckedChange = onToggleShowWhitelistContent,
             )
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_history_non_whitelisted_title),
+                summary = stringResource(R.string.settings_history_non_whitelisted_summary),
+                checked = settingsState.historyRecordNonWhitelisted,
+                onCheckedChange = onToggleHistoryRecordNonWhitelisted,
+            )
         }
 
         // 3. Cloud SMS Sync (streamlined 1-row card)
@@ -678,7 +692,69 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Permissions & Keep-Alive
+        // 4. Settings Backup & Restore
+        SectionLabel(
+            title = stringResource(R.string.settings_backup_section_title),
+            subtitle = stringResource(R.string.settings_backup_section_subtitle),
+        )
+        TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
+            Text(
+                text = stringResource(R.string.settings_backup_card_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            if (settingsBackupState is SettingsBackupUiState.Working) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = settingsBackupState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.primary,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val exportInteraction = remember { MutableInteractionSource() }
+                val importInteraction = remember { MutableInteractionSource() }
+                val backupBusy = settingsBackupState.isBusy
+                FilledTonalButton(
+                    onClick = onExportSettings,
+                    enabled = !backupBusy,
+                    interactionSource = exportInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .pressScale(exportInteraction, enabled = !backupBusy),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_backup_export_btn),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onImportSettings,
+                    enabled = !backupBusy,
+                    interactionSource = importInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .pressScale(importInteraction, enabled = !backupBusy),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_backup_import_btn),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // 5. Permissions & Keep-Alive
         Column(
             modifier = Modifier
                 .fillMaxWidth()

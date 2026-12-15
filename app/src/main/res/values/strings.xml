@@ -716,6 +716,51 @@
     <string name="shizuku_err_disconnected">Shizuku grant service disconnected</string>
     <string name="shizuku_err_timeout">Timed out connecting to Shizuku; confirm it is running</string>
 
+    <!-- History privacy & encrypted backups -->
+    <string name="settings_history_non_whitelisted_title">Record non-whitelisted apps in history</string>
+    <string name="settings_history_non_whitelisted_summary">Off by default so banking, medical, and other non-whitelisted notifications are not stored in history</string>
+    <string name="snackbar_history_non_whitelisted_on">History now also records non-whitelisted apps</string>
+    <string name="snackbar_history_non_whitelisted_off">History now records whitelisted apps and default SMS only</string>
+    <string name="history_export_encrypted_btn">Export encrypted backup</string>
+    <string name="history_transfer_preview_encrypted_note">\n\nDecrypted successfully from an encrypted archive.</string>
+    <string name="backup_passphrase_export_title">Backup encryption (optional)</string>
+    <string name="backup_passphrase_export_body">Enter a passphrase to protect this backup with AES-256-GCM encryption, or leave empty to export plain JSON.</string>
+    <string name="backup_passphrase_label">Passphrase</string>
+    <string name="backup_passphrase_confirm_label">Confirm passphrase</string>
+    <string name="backup_passphrase_mismatch">Passphrases do not match</string>
+    <string name="backup_passphrase_show">Show</string>
+    <string name="backup_passphrase_hide">Hide</string>
+    <string name="backup_passphrase_export_encrypted_confirm">Encrypt &amp; Export</string>
+    <string name="backup_passphrase_export_plain_confirm">Export unencrypted</string>
+    <string name="backup_passphrase_unlock_title">Enter backup passphrase</string>
+    <string name="history_backup_passphrase_unlock_body">This notification history backup is encrypted. Enter its passphrase to decrypt and preview.</string>
+    <string name="settings_backup_passphrase_unlock_body">This settings backup is encrypted. Enter its passphrase to decrypt and preview.</string>
+    <string name="backup_passphrase_wrong">Incorrect passphrase. Please try again.</string>
+    <string name="backup_passphrase_unlock_action">Unlock</string>
+    <string name="settings_backup_section_title">Backup &amp; Restore</string>
+    <string name="settings_backup_section_subtitle">Whitelist, custom app rules, and general preferences</string>
+    <string name="settings_backup_card_summary">Export or restore your app whitelist, custom app rules, and non-secret settings with optional AES-256-GCM encryption. Cloud SMS sync credentials and keys are never included.</string>
+    <string name="settings_backup_export_btn">Export Settings</string>
+    <string name="settings_backup_import_btn">Import Settings</string>
+    <string name="settings_backup_exporting">Exporting settings backup…</string>
+    <string name="settings_backup_verifying">Verifying settings backup…</string>
+    <string name="settings_backup_importing">Applying settings backup…</string>
+    <string name="settings_backup_done">Settings backup complete</string>
+    <string name="settings_backup_failed">Settings backup failed</string>
+    <string name="settings_backup_exported_summary">Exported settings (%1$d whitelisted apps, %2$d custom rules).</string>
+    <string name="settings_backup_exported_encrypted_summary">Exported encrypted settings (%1$d whitelisted apps, %2$d custom rules).</string>
+    <string name="settings_backup_import_title">Import settings backup</string>
+    <string name="settings_backup_mode_merge">Merge</string>
+    <string name="settings_backup_mode_replace">Replace</string>
+    <string name="settings_backup_mode_merge_hint">Adds new whitelisted apps and rules while keeping existing entries; updates general settings.</string>
+    <string name="settings_backup_mode_replace_hint">Replaces current whitelist, app rules, and general settings with this backup.</string>
+    <string name="settings_backup_preview_meta">Backup from v%1$s · %2$d whitelisted apps · %3$d custom rules</string>
+    <string name="settings_backup_preview_diff_merge">Changes: +%1$d apps, +%2$d new rules, %3$d updated rules.</string>
+    <string name="settings_backup_preview_diff_replace">Changes: +%1$d / -%2$d apps, %3$d added or updated rules, -%4$d removed rules.</string>
+    <string name="settings_backup_import_confirm">Apply Backup</string>
+    <string name="settings_backup_imported_summary">Imported settings (+%1$d / -%2$d apps, %3$d rules applied, -%4$d rules removed).</string>
+    <string name="settings_backup_invalid_file">Unable to read settings backup: %1$s</string>
+
     <!-- Plurals -->
     <plurals name="overview_pending_permissions">
         <item quantity="one">%1$d permission pending</item>
