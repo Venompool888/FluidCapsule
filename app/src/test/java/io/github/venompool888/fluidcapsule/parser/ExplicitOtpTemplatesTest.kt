@@ -182,6 +182,40 @@ class ExplicitOtpTemplatesTest {
         assertSuccess(ExplicitOtpTemplates.parse("Use code 482913 to log in"), "482913")
     }
 
+    @Test
+    fun rejectsShopPromoCheckoutUppercaseUnitsAndNonAuthLabels() {
+        listOf(
+            "Shop our sale! Use code SAVE2026",
+            "Shop today and apply code DEAL2026 at checkout",
+            "Uber Eats sale! Use code EAT2026 at checkout for 20% off",
+            "Google Store deal: enter code SAVE25 for $20 off",
+            "Telegram code: 100MB",
+            "Telegram code: 10AM",
+            "Google code: 31ST",
+            "Google error code: 5004",
+            "Apple ZIP code: 90210",
+            "Uber card ending in 4829",
+        ).forEach { rejected ->
+            assertNull("Expected ExplicitOtpTemplates to reject: $rejected", ExplicitOtpTemplates.parse(rejected))
+        }
+    }
+
+    @Test
+    fun handlesLargeInputWithManyUrlsWithinLinearTime() {
+        val hugeInput = buildString {
+            append("Telegram code: 516204. ")
+            repeat(1_500) { idx ->
+                append("https://example.invalid/item/$idx ")
+            }
+        }
+        val startNanos = System.nanoTime()
+        val result = ExplicitOtpTemplates.parse(hugeInput)
+        val elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L
+
+        assertSuccess(result, "516204")
+        assertTrue("Expected bounded linear parse under 500ms, took ${elapsedMillis}ms", elapsedMillis < 500L)
+    }
+
     private fun assertSuccess(result: OtpParseResult?, expectedCode: String, expectedMinutes: Int? = null) {
         assertTrue("Expected explicit OTP success but got $result", result is OtpParseResult.Success)
         result as OtpParseResult.Success

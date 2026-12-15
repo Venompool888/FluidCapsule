@@ -58,9 +58,12 @@ object DownloadProgressParser {
 
         if (!notification.hasProgress) {
             if (!wasTracked) return null
+            val hasTerminalCompletion = containsAny(lower, TERMINAL_COMPLETION_KEYWORDS)
+            val hasParticipleCompletion = containsAny(lower, PARTICIPLE_COMPLETION_KEYWORDS)
             val status = when {
                 containsAny(lower, FAILURE_KEYWORDS) -> DownloadStatus.FAILED
-                containsAny(lower, COMPLETION_KEYWORDS) -> DownloadStatus.COMPLETED
+                hasTerminalCompletion || (hasParticipleCompletion && !notification.isOngoing) ->
+                    DownloadStatus.COMPLETED
                 else -> return null
             }
             val bytes = parseByteProgress(byteSearchText, nonTitleByteSearchText)
@@ -101,9 +104,16 @@ object DownloadProgressParser {
                 ?.let { it / 100f }
         }
 
+        // Bare participle words ("downloaded" / "已下载" / "скачано") frequently appear in active
+        // progress strings like "已下载 45 MB / 100 MB" or "20% downloaded". Never classify those
+        // as COMPLETED while the download is ongoing or incomplete (< 0.999f).
+        val hasTerminalCompletion = containsAny(lower, TERMINAL_COMPLETION_KEYWORDS)
+        val hasParticipleCompletion = containsAny(lower, PARTICIPLE_COMPLETION_KEYWORDS)
+        val isCompleted = hasTerminalCompletion ||
+            (hasParticipleCompletion && !notification.isOngoing && (rawFraction == null || rawFraction >= 0.999f))
         val status = when {
             containsAny(lower, FAILURE_KEYWORDS) -> DownloadStatus.FAILED
-            containsAny(lower, COMPLETION_KEYWORDS) -> DownloadStatus.COMPLETED
+            isCompleted -> DownloadStatus.COMPLETED
             else -> DownloadStatus.ACTIVE
         }
         val fraction = if (status == DownloadStatus.COMPLETED) 1f else rawFraction
@@ -171,29 +181,21 @@ object DownloadProgressParser {
 
     internal fun parseExplicitEtaSeconds(text: String): Long? {
         if (text.isBlank()) return null
-        val enMatch = ENGLISH_ETA_REGEX.find(text)
-        if (enMatch != null) {
-            val hours = enMatch.groupValues[1].toLongOrNull() ?: 0L
-            val mins = enMatch.groupValues[2].toLongOrNull() ?: 0L
-            val secs = enMatch.groupValues[3].toLongOrNull() ?: 0L
-            val total = hours * 3600L + mins * 60L + secs
-            if (hours > 0L || mins > 0L || secs > 0L) return total
-        }
-        val zhMatch = CHINESE_ETA_REGEX.find(text)
-        if (zhMatch != null) {
-            val hours = zhMatch.groupValues[1].toLongOrNull() ?: 0L
-            val mins = zhMatch.groupValues[2].toLongOrNull() ?: 0L
-            val secs = zhMatch.groupValues[3].toLongOrNull() ?: 0L
-            val total = hours * 3600L + mins * 60L + secs
-            if (hours > 0L || mins > 0L || secs > 0L) return total
-        }
-        val ruMatch = RUSSIAN_ETA_PREFIX_REGEX.find(text) ?: RUSSIAN_ETA_SUFFIX_REGEX.find(text)
-        if (ruMatch != null) {
-            val hours = ruMatch.groupValues[1].toLongOrNull() ?: 0L
-            val mins = ruMatch.groupValues[2].toLongOrNull() ?: 0L
-            val secs = ruMatch.groupValues[3].toLongOrNull() ?: 0L
-            val total = hours * 3600L + mins * 60L + secs
-            if (hours > 0L || mins > 0L || secs > 0L) return total
+        firstPositiveDurationSeconds(ENGLISH_ETA_REGEX, text)?.let { return it }
+        firstPositiveDurationSeconds(CHINESE_ETA_REGEX, text)?.let { return it }
+        firstPositiveDurationSeconds(RUSSIAN_ETA_PREFIX_REGEX, text)?.let { return it }
+        firstPositiveDurationSeconds(RUSSIAN_ETA_SUFFIX_REGEX, text)?.let { return it }
+        return null
+    }
+
+    private fun firstPositiveDurationSeconds(regex: Regex, text: String): Long? {
+        for (match in regex.findAll(text)) {
+            val hours = match.groupValues[1].toLongOrNull() ?: 0L
+            val mins = match.groupValues[2].toLongOrNull() ?: 0L
+            val secs = match.groupValues[3].toLongOrNull() ?: 0L
+            if (hours > 0L || mins > 0L || secs > 0L) {
+                return hours * 3600L + mins * 60L + secs
+            }
         }
         return null
     }
@@ -317,21 +319,24 @@ object DownloadProgressParser {
         "выгружено",
     )
 
-    private val COMPLETION_KEYWORDS = setOf(
-        "downloaded",
+    private val TERMINAL_COMPLETION_KEYWORDS = setOf(
         "download complete",
         "download completed",
         "download finished",
         "made available offline",
         "下载完成",
-        "已下载",
         "下载成功",
         "已离线保存",
         "скачивание завершено",
         "загрузка завершена",
-        "скачано",
         "файл скачан",
         "доступно офлайн",
+    )
+
+    private val PARTICIPLE_COMPLETION_KEYWORDS = setOf(
+        "downloaded",
+        "已下载",
+        "скачано",
     )
 
     private val FAILURE_KEYWORDS = setOf(

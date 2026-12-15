@@ -19,7 +19,7 @@ object ExplicitOtpTemplates {
     private const val KNOWN_BRANDS =
         "(?:Uber|Boost(?:\\s+Mobile)?|Telstra|WeChat|Weixin|WhatsApp|Telegram|" +
             "Revolut|PAYTR|MEXC|Woolworths|Flybuys|Monese|Gojek|CBA|NetBank|" +
-            "ING|Samsung|CoinJar|Shop|Octopus|Wise|Life360|Facebook|Instagram|" +
+            "ING|Samsung|CoinJar|Octopus|Wise|Life360|Facebook|Instagram|" +
             "Telekom|DoorDash|Microsoft|CoinFlip|Westpac|Swyftx|Google|Apple|" +
             "Afterpay|Slack|Meta|PayPal)"
 
@@ -146,27 +146,44 @@ object ExplicitOtpTemplates {
         Regex("\\benter\\s+LDs-\\s*$CODE", IGNORE_CASE),
     )
 
+    private const val MAX_INPUT_CHARS = 4096
     private val validityRegex = Regex("\\b(\\d{1,2})\\s*(?:minutes?|mins?)\\b", IGNORE_CASE)
     private val numericSegmentRegex = Regex("\\d{3}[-\\s]\\d{3}")
-    private val urlRegex = Regex("(?:https?://|www\\.)\\S+", IGNORE_CASE)
+    private val urlRegex = Regex("(?:https?://|www\\.)[A-Za-z0-9\\-._~:/?#@!$&()*+,;=%]+", IGNORE_CASE)
     private val nonAuthLabelRegex = Regex(
         "(?:(?:customer\\s+access|account|order|biller|promo|promotional|discount|coupon|" +
-            "voucher|gift|referral|pickup|pick-up|postal|zip|booking|reference|tracking)\\s+(?:code|number)|" +
+            "voucher|gift|referral|pickup|pick-up|postal|post|zip|booking|reference|tracking|" +
+            "error|fault|status|area|country|branch|sort|routing|swift)\\s+(?:code|number)|" +
+            "(?:card|account|visa|mastercard|amex)\\s+ending(?:\\s+in)?|ending\\s+in|last\\s+(?:4|four)\\s+digits?|" +
             "redeem\\s+(?:your\\s+|this\\s+|the\\s+)?code)" +
             "\\s*(?:is\\s*)?[:：=-]?\\s*$",
         IGNORE_CASE,
     )
+    private val promoCheckoutContextRegex = Regex(
+        "\\b(?:sale|checkout|at\\s+checkout|cart|discount|coupon|voucher|promo(?:tional)?|" +
+            "free\\s+shipping|deal|offer|cashback|redeem|reward|%\\s*off|\\$\\d+\\s*off)\\b",
+        IGNORE_CASE,
+    )
+    private val strongAuthContextRegex = Regex(
+        "\\b(?:verification|security|login|sign[-\\s]*in|otp|one[-\\s]*time|single[-\\s]*use|" +
+            "passcode|authori[sz]e|authorization|authenticate|authentication|verify|confirm|" +
+            "do\\s*not\\s*share|don't\\s*share|never\\s*share)\\b",
+        IGNORE_CASE,
+    )
     private val nonOtpAlphanumericRegex = Regex(
         "^(?:[0-9]{1,2}(?:st|nd|rd|th)|[0-9]{1,4}(?:am|pm|hr|hrs|min|mins|sec|secs|day|days|wk|wks|mo|mos|yr|yrs|mb|gb|tb|kb|kg|km|cm|mm|px|ms|hz|fps))$",
+        IGNORE_CASE,
     )
 
     fun parse(text: String): OtpParseResult? {
-        if (text.isBlank()) return null
+        val bounded = text.trim().take(MAX_INPUT_CHARS)
+        if (bounded.isEmpty()) return null
 
+        val urlRanges by lazy { urlRegex.findAll(bounded).map { it.range }.toList() }
         val candidates = templates
             .asSequence()
             .flatMap { template ->
-                template.findAll(text).asSequence().mapNotNull { candidateFrom(it, text) }
+                template.findAll(bounded).asSequence().mapNotNull { candidateFrom(it, bounded, urlRanges) }
             }
             .distinctBy { it.code }
             .toList()
@@ -177,17 +194,25 @@ object ExplicitOtpTemplates {
         return OtpParseResult.Success(
             code = candidates.single().code,
             confidence = 100,
-            validForMinutes = validityRegex.find(text)?.groupValues?.get(1)?.toIntOrNull(),
+            validForMinutes = validityRegex.find(bounded)?.groupValues?.get(1)?.toIntOrNull(),
         )
     }
 
     private data class Candidate(val code: String)
 
-    private fun candidateFrom(match: MatchResult, text: String): Candidate? {
+    private fun candidateFrom(
+        match: MatchResult,
+        text: String,
+        urlRanges: List<IntRange>,
+    ): Candidate? {
         val group = match.groups["gcode"] ?: match.groups["code"] ?: return null
-        if (urlRegex.findAll(text).any { group.range.first in it.range }) return null
+        if (urlRanges.any { group.range.first in it }) return null
         val preceding = text.substring((group.range.first - 80).coerceAtLeast(0), group.range.first)
         if (nonAuthLabelRegex.containsMatchIn(preceding)) return null
+        val sentence = surroundingSentence(text, group.range)
+        if (promoCheckoutContextRegex.containsMatchIn(sentence) &&
+            !strongAuthContextRegex.containsMatchIn(sentence)
+        ) return null
         val raw = group.value
         if (raw.contains('-') && !numericSegmentRegex.matches(raw)) {
             if (raw.any(Char::isLowerCase) || !raw.any(Char::isDigit) || !raw.any(Char::isLetter)) return null
@@ -206,6 +231,24 @@ object ExplicitOtpTemplates {
         if (normalized.all(Char::isLetter)) return null
         if (normalized.all(Char::isDigit) && normalized.length !in 4..8) return null
         return Candidate(normalized)
+    }
+
+    private fun surroundingSentence(text: String, range: IntRange): String {
+        val minStart = (range.first - 120).coerceAtLeast(0)
+        var start = range.first
+        while (start > minStart) {
+            val c = text[start - 1]
+            if (c == '.' || c == '!' || c == '?' || c == '\n') break
+            start--
+        }
+        val maxEnd = (range.last + 121).coerceAtMost(text.length)
+        var end = (range.last + 1).coerceAtMost(text.length)
+        while (end < maxEnd) {
+            val c = text[end]
+            if (c == '.' || c == '!' || c == '?' || c == '\n') break
+            end++
+        }
+        return text.substring(start, end)
     }
 
 }

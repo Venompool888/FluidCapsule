@@ -90,8 +90,17 @@ internal object MessageDisplayFormatter {
         )
     }
 
-    fun compactChipText(text: String, maxChars: Int = MAX_CHIP_CHARS): String =
-        collapseLineBreaks(text.trim()).take(maxChars.coerceAtLeast(0))
+    fun compactChipText(text: String, maxChars: Int = MAX_CHIP_CHARS): String {
+        val limit = maxChars.coerceAtLeast(0)
+        if (limit == 0) return ""
+        val collapsed = collapseLineBreaks(text.trim())
+        if (collapsed.length <= limit) return collapsed
+        var end = limit
+        if (end > 0 && Character.isHighSurrogate(collapsed[end - 1])) {
+            end -= 1
+        }
+        return collapsed.substring(0, end).trimEnd()
+    }
 
     fun singleLineBody(text: String, maxChars: Int): String =
         collapseLineBreaks(text.trim()).take(maxChars.coerceAtLeast(0))

@@ -67,7 +67,6 @@ class DownloadProgressTracker(
                 key = notification.notificationKey,
                 fraction = parsed.fraction,
                 explicitEtaSeconds = parsed.explicitEtaSeconds,
-                nowMillis = nowMillis,
             )
             DownloadStatus.COMPLETED, DownloadStatus.FAILED -> {
                 etaEstimator.clear(notification.notificationKey)

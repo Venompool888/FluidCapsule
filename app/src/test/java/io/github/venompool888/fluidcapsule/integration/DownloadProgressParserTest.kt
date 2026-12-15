@@ -236,6 +236,101 @@ class DownloadProgressParserTest {
         assertEquals(DownloadStatus.COMPLETED, DownloadProgressParser.parse(ruDone, wasTracked = true)?.status)
     }
 
+    @Test
+    fun ongoingOrIncompleteDownloadsWithParticipleKeywordsStayActiveInsteadOfFalseComplete() {
+        // Chinese ongoing download containing "已下载" must remain ACTIVE, never 100% COMPLETED.
+        val zhOngoing = notification(
+            packageName = "com.android.chrome",
+            title = "game-patch.apk",
+            primaryText = "已下载 45 MB / 100 MB",
+            combinedText = "game-patch.apk\n已下载 45 MB / 100 MB",
+            progress = 45,
+            progressMax = 100,
+            hasProgress = true,
+            isOngoing = true,
+        )
+        val zhParsed = DownloadProgressParser.parse(zhOngoing, wasTracked = false)!!
+        assertEquals(DownloadStatus.ACTIVE, zhParsed.status)
+        assertEquals(45, zhParsed.percent)
+
+        // English ongoing download containing "downloaded" must remain ACTIVE.
+        val enOngoing = notification(
+            packageName = "com.android.chrome",
+            title = "ubuntu.iso",
+            primaryText = "20% downloaded",
+            combinedText = "ubuntu.iso\n20% downloaded",
+            progress = 20,
+            progressMax = 100,
+            hasProgress = true,
+            isOngoing = true,
+        )
+        val enParsed = DownloadProgressParser.parse(enOngoing, wasTracked = false)!!
+        assertEquals(DownloadStatus.ACTIVE, enParsed.status)
+        assertEquals(20, enParsed.percent)
+
+        // Russian ongoing download containing "скачано" must remain ACTIVE.
+        val ruOngoing = notification(
+            packageName = "com.android.chrome",
+            title = "movie.mkv",
+            primaryText = "Скачано 45 МБ из 100 МБ",
+            combinedText = "movie.mkv\nСкачано 45 МБ из 100 МБ",
+            progress = 45,
+            progressMax = 100,
+            hasProgress = true,
+            isOngoing = true,
+        )
+        val ruParsed = DownloadProgressParser.parse(ruOngoing, wasTracked = false)!!
+        assertEquals(DownloadStatus.ACTIVE, ruParsed.status)
+        assertEquals(45, ruParsed.percent)
+
+        // Non-ongoing but incomplete (< 0.999f) download with bare participle stays ACTIVE.
+        val nonOngoingIncomplete = zhOngoing.copy(isOngoing = false, progress = 80, progressMax = 100)
+        assertEquals(DownloadStatus.ACTIVE, DownloadProgressParser.parse(nonOngoingIncomplete, wasTracked = true)?.status)
+
+        // Ongoing indeterminate download with bare participle stays ACTIVE.
+        val ongoingIndeterminate = notification(
+            packageName = "com.android.chrome",
+            title = "stream.bin",
+            primaryText = "45 MB downloaded",
+            combinedText = "stream.bin\n45 MB downloaded",
+            progressIndeterminate = true,
+            hasProgress = true,
+            isOngoing = true,
+        )
+        assertEquals(DownloadStatus.ACTIVE, DownloadProgressParser.parse(ongoingIndeterminate, wasTracked = false)?.status)
+
+        // Non-ongoing 100% download with participle completes cleanly.
+        val nonOngoingFull = enOngoing.copy(
+            primaryText = "Downloaded 1 file",
+            combinedText = "ubuntu.iso\nDownloaded 1 file",
+            progress = 100,
+            progressMax = 100,
+            isOngoing = false,
+        )
+        val done = DownloadProgressParser.parse(nonOngoingFull, wasTracked = true)!!
+        assertEquals(DownloadStatus.COMPLETED, done.status)
+        assertEquals(100, done.percent)
+
+        // Unambiguous terminal phrase still marks COMPLETED.
+        val terminalPhrase = zhOngoing.copy(
+            primaryText = "下载完成",
+            combinedText = "game-patch.apk\n下载完成",
+            progress = 100,
+            progressMax = 100,
+            isOngoing = false,
+        )
+        assertEquals(DownloadStatus.COMPLETED, DownloadProgressParser.parse(terminalPhrase, wasTracked = true)?.status)
+    }
+
+    @Test
+    fun parsesExplicitEtaEvenAfterEarlierNonTimePrefixWords() {
+        assertEquals(120L, DownloadProgressParser.parseExplicitEtaSeconds("约 50 MB · 剩余 2 分钟"))
+        assertEquals(3_900L, DownloadProgressParser.parseExplicitEtaSeconds("约 120 MB · 剩余 1 小时 5 分钟"))
+        assertEquals(130L, DownloadProgressParser.parseExplicitEtaSeconds("Примерно 50 МБ · Осталось 2 мин 10 сек"))
+        assertEquals(75L, DownloadProgressParser.parseExplicitEtaSeconds("3 files left · 1 min, 15 secs left"))
+        assertNull(DownloadProgressParser.parseExplicitEtaSeconds("约 50 MB / 100 MB"))
+    }
+
     private fun notification(
         packageName: String,
         title: String,

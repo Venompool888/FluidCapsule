@@ -1,5 +1,6 @@
 package io.github.venompool888.fluidcapsule.integration
 
+import android.os.SystemClock
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToLong
 
@@ -9,10 +10,12 @@ class DownloadEtaEstimator(
     private val minProgressDelta: Float = MIN_PROGRESS_DELTA,
     private val stallTimeoutMillis: Long = STALL_TIMEOUT_MILLIS,
     private val maxEtaSeconds: Long = MAX_ETA_SECONDS,
+    private val monotonicClockMillis: () -> Long = defaultMonotonicClock(),
 ) {
     private data class State(
         var lastFraction: Float,
         var lastAdvanceMillis: Long,
+        var lastExplicitEtaMillis: Long = lastAdvanceMillis,
         var emaRatePerSec: Double? = null,
         var sampleCount: Int = 0,
         var lastEtaSeconds: Long? = null,
@@ -24,50 +27,69 @@ class DownloadEtaEstimator(
         key: String,
         fraction: Float?,
         explicitEtaSeconds: Long?,
-        nowMillis: Long,
+        nowMillis: Long = monotonicClockMillis(),
     ): Long? {
+        var result: Long? = null
+        states.compute(key) { _, existing ->
+            val (nextState, eta) = updateStateLocked(existing, fraction, explicitEtaSeconds, nowMillis)
+            result = eta
+            nextState
+        }
+        return result
+    }
+
+    private fun updateStateLocked(
+        state: State?,
+        fraction: Float?,
+        explicitEtaSeconds: Long?,
+        nowMillis: Long,
+    ): Pair<State?, Long?> {
         if (fraction == null) {
-            val state = states[key]
             if (explicitEtaSeconds != null) {
                 val clamped = explicitEtaSeconds.coerceIn(0L, maxEtaSeconds)
                 if (state != null) {
                     state.lastEtaSeconds = clamped
-                    state.lastAdvanceMillis = nowMillis
+                    state.lastExplicitEtaMillis = nowMillis
                 }
-                return clamped
+                return state to clamped
             }
-            if (state != null && nowMillis - state.lastAdvanceMillis <= stallTimeoutMillis) {
-                return state.lastEtaSeconds
+            if (state != null) {
+                val lastSignalMillis = maxOf(state.lastAdvanceMillis, state.lastExplicitEtaMillis)
+                if (nowMillis - lastSignalMillis <= stallTimeoutMillis) {
+                    return state to state.lastEtaSeconds
+                }
             }
-            return null
+            return state to null
         }
 
         val clampedFraction = fraction.coerceIn(0f, 1f)
         if (clampedFraction >= NEAR_COMPLETE_FRACTION) {
-            val state = states[key]
-            if (state != null) {
+            val nextState = if (state != null) {
                 state.lastFraction = clampedFraction
                 state.lastAdvanceMillis = nowMillis
+                state.lastExplicitEtaMillis = nowMillis
                 state.lastEtaSeconds = 0L
+                state
             } else {
-                states[key] = State(
+                State(
                     lastFraction = clampedFraction,
                     lastAdvanceMillis = nowMillis,
+                    lastExplicitEtaMillis = nowMillis,
                     lastEtaSeconds = 0L,
                 )
             }
-            return 0L
+            return nextState to 0L
         }
 
-        val state = states[key]
         if (state == null) {
             val initialEta = explicitEtaSeconds?.takeIf { it in 0L..maxEtaSeconds }
-            states[key] = State(
+            val created = State(
                 lastFraction = clampedFraction,
                 lastAdvanceMillis = nowMillis,
+                lastExplicitEtaMillis = nowMillis,
                 lastEtaSeconds = initialEta,
             )
-            return initialEta
+            return created to initialEta
         }
 
         // Reset baseline if progress jumped backward (e.g. retry or next item in queue).
@@ -75,10 +97,11 @@ class DownloadEtaEstimator(
             val initialEta = explicitEtaSeconds?.takeIf { it in 0L..maxEtaSeconds }
             state.lastFraction = clampedFraction
             state.lastAdvanceMillis = nowMillis
+            state.lastExplicitEtaMillis = nowMillis
             state.emaRatePerSec = null
             state.sampleCount = 0
             state.lastEtaSeconds = initialEta
-            return initialEta
+            return state to initialEta
         }
 
         val dtMillis = nowMillis - state.lastAdvanceMillis
@@ -96,6 +119,7 @@ class DownloadEtaEstimator(
             state.sampleCount += 1
             state.lastFraction = clampedFraction
             state.lastAdvanceMillis = nowMillis
+            state.lastExplicitEtaMillis = nowMillis
 
             val computedEta = if (explicitEtaSeconds != null) {
                 explicitEtaSeconds.coerceIn(0L, maxEtaSeconds)
@@ -106,22 +130,24 @@ class DownloadEtaEstimator(
                 null
             }
             state.lastEtaSeconds = computedEta
-            return computedEta
+            return state to computedEta
         }
 
         if (explicitEtaSeconds != null) {
+            // Do NOT advance lastAdvanceMillis when lastFraction did not advance, or the next
+            // fraction delta will compute a falsely inflated rate from a shortened dtMillis.
             val clamped = explicitEtaSeconds.coerceIn(0L, maxEtaSeconds)
             state.lastEtaSeconds = clamped
-            state.lastAdvanceMillis = nowMillis
-            return clamped
+            state.lastExplicitEtaMillis = nowMillis
+            return state to clamped
         }
 
         if (dtMillis > stallTimeoutMillis) {
             state.lastEtaSeconds = null
-            return null
+            return state to null
         }
 
-        return state.lastEtaSeconds
+        return state to state.lastEtaSeconds
     }
 
     fun clear(key: String) {
@@ -137,5 +163,13 @@ class DownloadEtaEstimator(
         private const val NEAR_COMPLETE_FRACTION = 0.999f
         private const val BACKWARD_RESET_TOLERANCE = 0.02f
         private const val MIN_RATE_PER_SEC = 1e-7
+
+        internal fun defaultMonotonicClock(): () -> Long = {
+            try {
+                SystemClock.elapsedRealtime()
+            } catch (_: RuntimeException) {
+                System.nanoTime() / 1_000_000L
+            }
+        }
     }
 }

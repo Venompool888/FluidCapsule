@@ -1,6 +1,7 @@
 package io.github.venompool888.fluidcapsule.diagnostics
 
 import android.content.Context
+import android.content.SharedPreferences
 import io.github.venompool888.fluidcapsule.R
 
 data class DiagnosticsSnapshot(
@@ -21,30 +22,81 @@ object DiagnosticsStore {
     private const val PREFS = "diagnostics"
 
     fun markListenerConnected(context: Context, connected: Boolean) {
-        edit(context, "listener_connected", connected)
-        edit(context, "listener_changed_at", System.currentTimeMillis())
+        writeListenerConnected(prefs(context), connected, System.currentTimeMillis())
     }
 
     fun markAccessibilityConnected(context: Context, connected: Boolean) {
-        edit(context, "accessibility_connected", connected)
-        edit(context, "accessibility_changed_at", System.currentTimeMillis())
+        writeAccessibilityConnected(prefs(context), connected, System.currentTimeMillis())
     }
 
     fun markNotificationSeen(context: Context, packageName: String) {
-        edit(context, "last_notification_package", packageName)
-        edit(context, "last_notification_at", System.currentTimeMillis())
+        writeNotificationSeen(prefs(context), packageName, System.currentTimeMillis())
     }
 
     fun markParse(context: Context, outcome: String) {
-        edit(context, "last_parse_outcome", outcome)
-        edit(context, "last_parse_at", System.currentTimeMillis())
+        writeParse(prefs(context), outcome, System.currentTimeMillis())
+    }
+
+    fun markNotificationAndParse(context: Context, packageName: String, outcome: String) {
+        writeNotificationAndParse(prefs(context), packageName, outcome, System.currentTimeMillis())
     }
 
     fun markPublish(context: Context, publisher: String, detail: String) {
-        edit(context, "last_publisher", publisher)
-        edit(context, "last_publish_detail", detail)
-        edit(context, "last_publish_at", System.currentTimeMillis())
+        writePublish(prefs(context), publisher, detail, System.currentTimeMillis())
     }
+
+    internal fun writeListenerConnected(prefs: SharedPreferences, connected: Boolean, now: Long) {
+        prefs.edit()
+            .putBoolean("listener_connected", connected)
+            .putLong("listener_changed_at", now)
+            .apply()
+    }
+
+    internal fun writeAccessibilityConnected(prefs: SharedPreferences, connected: Boolean, now: Long) {
+        prefs.edit()
+            .putBoolean("accessibility_connected", connected)
+            .putLong("accessibility_changed_at", now)
+            .apply()
+    }
+
+    internal fun writeNotificationSeen(prefs: SharedPreferences, packageName: String, now: Long) {
+        prefs.edit()
+            .putString("last_notification_package", packageName)
+            .putLong("last_notification_at", now)
+            .apply()
+    }
+
+    internal fun writeParse(prefs: SharedPreferences, outcome: String, now: Long) {
+        prefs.edit()
+            .putString("last_parse_outcome", outcome)
+            .putLong("last_parse_at", now)
+            .apply()
+    }
+
+    internal fun writeNotificationAndParse(
+        prefs: SharedPreferences,
+        packageName: String,
+        outcome: String,
+        now: Long,
+    ) {
+        prefs.edit()
+            .putString("last_notification_package", packageName)
+            .putLong("last_notification_at", now)
+            .putString("last_parse_outcome", outcome)
+            .putLong("last_parse_at", now)
+            .apply()
+    }
+
+    internal fun writePublish(prefs: SharedPreferences, publisher: String, detail: String, now: Long) {
+        prefs.edit()
+            .putString("last_publisher", publisher)
+            .putString("last_publish_detail", detail)
+            .putLong("last_publish_at", now)
+            .apply()
+    }
+
+    private fun prefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun readSnapshot(context: Context): DiagnosticsSnapshot {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -73,17 +125,5 @@ object DiagnosticsStore {
             appendLine(context.getString(R.string.diag_last_pub_fmt, prefs.getString("last_publisher", none) ?: none))
             append(context.getString(R.string.diag_pub_detail_fmt, prefs.getString("last_publish_detail", none) ?: none))
         }
-    }
-
-    private fun edit(context: Context, key: String, value: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, value).apply()
-    }
-
-    private fun edit(context: Context, key: String, value: Long) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(key, value).apply()
-    }
-
-    private fun edit(context: Context, key: String, value: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(key, value).apply()
     }
 }

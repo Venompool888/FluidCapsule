@@ -1,6 +1,7 @@
 package io.github.venompool888.fluidcapsule.publisher
 
 import android.app.Notification
+import android.app.PendingIntent
 import io.github.venompool888.fluidcapsule.core.CapsuleAction
 import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
@@ -226,6 +227,92 @@ class NotificationPresentationPolicyTest {
 
         reducer.removeEvent("ev-1", now = 2_000L)
         assertFalse(reducer.containsEvent("ev-1"))
+    }
+
+    @Test
+    fun subTextRetainsSourceLabelWhenActionIsNone() {
+        val noActionEvent = baseEvent(
+            kind = CapsuleKind.NOTIFICATION,
+            sourceLabel = "Speedtest",
+            action = CapsuleAction.None,
+        )
+        assertEquals("Speedtest", NotificationFactory.resolveSubText(noActionEvent))
+        assertNull(NotificationFactory.resolveSubText(noActionEvent.copy(sourceLabel = "   ")))
+    }
+
+    @Test
+    fun forwardActionRoutingAndMutabilityFlagsRespectBalAndRemoteInputs() {
+        assertEquals(
+            ForwardActionTarget.OPEN_ORIGINAL_ACTIVITY,
+            NotificationFactory.resolveForwardActionTarget(isActivityAction = true),
+        )
+        assertEquals(
+            ForwardActionTarget.BROADCAST_RECEIVER,
+            NotificationFactory.resolveForwardActionTarget(isActivityAction = false),
+        )
+
+        val immutableFlags = NotificationFactory.resolveForwardActionFlags(hasRemoteInputs = false)
+        assertTrue(immutableFlags and PendingIntent.FLAG_IMMUTABLE != 0)
+        assertEquals(0, immutableFlags and PendingIntent.FLAG_MUTABLE)
+
+        val mutableFlags = NotificationFactory.resolveForwardActionFlags(hasRemoteInputs = true)
+        assertTrue(mutableFlags and PendingIntent.FLAG_MUTABLE != 0)
+        assertEquals(0, mutableFlags and PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    @Test
+    fun channelLocaleCacheSkipsSameLocaleAndInvalidatesOnLocaleChange() {
+        val cache = ChannelLocaleCache()
+        assertTrue(cache.shouldCreate("en-US"))
+        cache.markCreated("en-US")
+        assertFalse(cache.shouldCreate("en-US"))
+        assertTrue(cache.shouldCreate("zh-CN"))
+        cache.markCreated("zh-CN")
+        assertFalse(cache.shouldCreate("zh-CN"))
+        cache.reset()
+        assertTrue(cache.shouldCreate("zh-CN"))
+    }
+
+    @Test
+    fun notifyWithFallbackIconFallsBackCleanlyWhenForeignIconThrows() {
+        var fallbackCalled = false
+        assertEquals(
+            NotifyOutcome.PRIMARY_POSTED,
+            NotificationFactory.notifyWithFallbackIcon(
+                notifyPrimary = {},
+                notifyFallback = { fallbackCalled = true },
+            ),
+        )
+        assertFalse(fallbackCalled)
+
+        assertEquals(
+            NotifyOutcome.FALLBACK_ICON_POSTED,
+            NotificationFactory.notifyWithFallbackIcon(
+                notifyPrimary = { throw IllegalArgumentException("Bad foreign icon") },
+                notifyFallback = { fallbackCalled = true },
+            ),
+        )
+        assertTrue(fallbackCalled)
+
+        assertEquals(
+            NotifyOutcome.FAILED,
+            NotificationFactory.notifyWithFallbackIcon(
+                notifyPrimary = { throw SecurityException("Permission denied") },
+                notifyFallback = { throw SecurityException("Permission denied") },
+            ),
+        )
+    }
+
+    @Test
+    fun shortCriticalTextTruncatesCleanlyToSevenCharsWithoutBreakingSurrogates() {
+        val longOtp = baseEvent(kind = CapsuleKind.OTP).copy(shortText = "90779837")
+        assertEquals("9077983", AospLiveUpdatePublisher.resolveShortCriticalText(longOtp, "OTP"))
+
+        val hiddenOtp = longOtp.copy(privacy = CapsulePrivacy.HIDE_SENSITIVE)
+        assertEquals("OTP", AospLiveUpdatePublisher.resolveShortCriticalText(hiddenOtp, "OTP"))
+
+        val emojiEvent = baseEvent(kind = CapsuleKind.NOTIFICATION).copy(shortText = "abcdef\uD83D\uDE00")
+        assertEquals("abcdef", AospLiveUpdatePublisher.resolveShortCriticalText(emojiEvent, "OTP"))
     }
 
     private fun baseEvent(

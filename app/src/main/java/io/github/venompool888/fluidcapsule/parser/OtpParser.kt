@@ -40,27 +40,53 @@ object OtpParser {
         "[0-9]+[-\\s]*digit\\s*code",
         RegexOption.IGNORE_CASE,
     )
+    private val numericSegmentRegex = Regex("^[0-9]{3}[- \\u00A0][0-9]{3}$")
     private val candidateRegex = Regex(
-        "(?<![A-Za-z0-9])((?<![A-Za-z0-9-])[A-Z0-9]{3}-[A-Z0-9]{3}(?![A-Za-z0-9-])|[0-9]{4,8}|[A-Za-z0-9]{4,10})(?![A-Za-z0-9])",
+        "(?<![A-Za-z0-9])(" +
+            "(?<![0-9][- \\u00A0])(?<![0-9-])[0-9]{3}[- \\u00A0][0-9]{3}(?![- \\u00A0][0-9])(?![0-9-])|" +
+            "(?<![A-Za-z0-9-])[A-Z0-9]{3}-[A-Z0-9]{3}(?![A-Za-z0-9-])|" +
+            "[0-9]{4,8}|" +
+            "[A-Za-z0-9]{4,10}" +
+            ")(?![A-Za-z0-9])",
     )
     private val nonOtpAlphanumericRegex = Regex(
         "^(?:[0-9]{1,2}(?:st|nd|rd|th)|[0-9]{1,4}(?:am|pm|hr|hrs|min|mins|sec|secs|day|days|wk|wks|mo|mos|yr|yrs|mb|gb|tb|kb|kg|km|cm|mm|px|ms|hz|fps))$",
+        RegexOption.IGNORE_CASE,
     )
     private val validityRegex = Pattern.compile(
         "([0-9]{1,2})\\s*(?:分钟|min(?:ute)?s?|мин(?:ут[аы]?)?(?![а-яё]))",
         Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
     ).toRegex()
-    private val moneyContextRegex = Pattern.compile(
-        "(?:¥|￥|₽|元|руб\\.?|рубл(?:я|ей|ь)?|金额|支付|支出|收入|余额|账单|" +
+    private val moneyPrefixRegex = Pattern.compile(
+        "(?:[¥￥₽\$€£₹₩]|元|руб\\.?|рубл(?:я|ей|ь)?|金额|支付|支出|收入|余额|账单|" +
             "сумм[аы]|оплат[аы]|плат[её]ж|списани[ея]|пополнени[ея]|баланс|" +
-            "price|amount|paid|payment)\\s*[0-9,.]*$|" +
-            "^[0-9,.]*\\s*(?:元|rmb|cny|aud|usd|₽|руб\\.?|рубл(?:я|ей|ь)?)",
+            "\\b(?:price|amount|paid|payment|total|charge|charged|cost|usd|eur|gbp|aud|cad|nzd|sgd|hkd|jpy|cny|rmb|inr|krw))\\s*[:：]?\\s*[0-9,.]*$",
+        Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+    ).toRegex()
+    private val moneySuffixRegex = Pattern.compile(
+        "^[0-9,.]*\\s*(?:[¥￥₽\$€£₹₩]|元|руб\\.?|рубл(?:я|ей|ь)?|" +
+            "\\b(?:rmb|cny|aud|usd|eur|gbp|cad|nzd|sgd|hkd|jpy|inr|krw)\\b)",
         Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
     ).toRegex()
     private val moneyTermRegex = Pattern.compile(
-        "¥|￥|₽|元|руб\\.?|рубл(?:я|ей|ь)?|金额|支付|支出|收入|余额|账单|" +
+        "[¥￥₽\$€£₹₩]|元|руб\\.?|рубл(?:я|ей|ь)?|金额|支付|支出|收入|余额|账单|" +
             "сумм[аы]|оплат[аы]|плат[её]ж|списани[ея]|пополнени[ея]|баланс|" +
-            "\\b(?:price|amount|paid|payment|rmb|cny|aud|usd)\\b",
+            "\\b(?:price|amount|paid|payment|rmb|cny|aud|usd|eur|gbp|cad|nzd|sgd|hkd|jpy|inr|krw)\\b",
+        Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+    ).toRegex()
+    private val nonAuthImmediatePrefixRegex = Pattern.compile(
+        "(?:\\b(?:zip(?:\\s*code)?|post(?:al)?\\s*code|postcode|" +
+            "error(?:\\s*code)?|fault(?:\\s*code)?|status\\s*code|exit\\s*code|" +
+            "area\\s*code|country\\s*code|branch\\s*code|sort\\s*code|biller\\s*code|swift\\s*code|routing\\s*(?:number|code)|" +
+            "(?:card|account|visa|mastercard|amex)\\s+ending(?:\\s+in)?|ending\\s+in|last\\s+(?:4|four)\\s+digits?|" +
+            "promo(?:tional)?\\s*code|coupon\\s*code|discount\\s*code|voucher\\s*code|referral\\s*code|pickup\\s*code|" +
+            "order\\s*(?:number|id|code|#)|tracking\\s*(?:number|code|#)|booking\\s*(?:number|code|ref)|reference\\s*(?:number|code|#))|" +
+            "邮编|邮政编码|郵編|郵政編碼|错误码|错误代码|故障码|区号|尾号|卡号|后四位|取件码|提取码|核销码|优惠码|折扣码|兑换码|" +
+            "код\\s+(?:ошибк[иа]|получени[яе](?:\\s+заказ[а]?)?|выдач[иа](?:\\s+заказ[а]?)?|подразделени[яе]|операци[ия]|терминал[а]?|скидк[иа]|акци[ия]|товар[а]?|заказ[а]?|отделени[яе]|страны|города|региона)|" +
+            "(?:промо|штрих|qr)[-\\s]?код|почтов(?:ый|ого)?\\s+(?:индекс|код)|(?<![а-яё])индекс|" +
+            "ошибк[аи](?:\\s*№)?|карт[аыуе]\\s*(?:№|#|\\*+|•+)|последни[ех]\\s+(?:4|четыре)\\s+цифр\\S*|" +
+            "пункт\\s+выдач[иа]|номер\\s+(?:заказ[а]?|договор[а]?|сч[её]т[а]?|карт[ы]?|заявк[и]?|обращени[я]?|билет[а]?|рейс[а]?|посылк[и]?))" +
+            "\\s*(?:is|was|are|=|[:：#№\\-•*]+)?\\s*$",
         Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
     ).toRegex()
     private val timeOrDateRegex = Regex("(?:^|\\D)(?:20[0-9]{2}[-/.])?[01]?[0-9][-/.:][0-3]?[0-9](?:\\D|$)")
@@ -90,22 +116,24 @@ object OtpParser {
             "login|log\\s*in|sign\\s*in|register|reset|authenticate|confirm",
         Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
     ).toRegex()
-    private val urlRegex = Regex("(?:https?://|www\\.)\\S+", RegexOption.IGNORE_CASE)
+    private val urlRegex = Regex("(?:https?://|www\\.)[A-Za-z0-9\\-._~:/?#@!$&()*+,;=%]+", RegexOption.IGNORE_CASE)
+    private const val MAX_INPUT_CHARS = 4096
 
     fun parse(text: String, rules: RulePack = RulePack.EMPTY): OtpParseResult {
-        if (rules.otpExclusions.any { text.contains(it.phrase, ignoreCase = true) }) return OtpParseResult.None
-        val result = parseWithScoring(text, rules)
+        val bounded = text.trim().take(MAX_INPUT_CHARS)
+        if (bounded.isEmpty()) return OtpParseResult.None
+        if (rules.otpExclusions.any { bounded.contains(it.phrase, ignoreCase = true) }) return OtpParseResult.None
+        val result = parseWithScoring(bounded, rules)
         // Preserve an existing confident result or ambiguity. Explicit templates
         // fill wording gaps rather than overriding the scored parser's choice.
         return if (result == OtpParseResult.None) {
-            ExplicitOtpTemplates.parse(text.trim()) ?: result
+            ExplicitOtpTemplates.parse(bounded) ?: result
         } else {
             result
         }
     }
 
-    private fun parseWithScoring(text: String, rules: RulePack): OtpParseResult {
-        val normalized = text.trim()
+    private fun parseWithScoring(normalized: String, rules: RulePack): OtpParseResult {
         if (normalized.isEmpty()) return OtpParseResult.None
 
         val keywords = keywordRegex.findAll(normalized).map { KeywordHit(it.range, false) }.toList() +
@@ -115,16 +143,24 @@ object OtpParser {
         }
         if (keywords.isEmpty() && bindings.isEmpty()) return OtpParseResult.None
 
+        // Hoist full-text regex scans outside the candidate loop so parsing stays O(N) on long inputs.
+        val timeOrDateRanges = timeOrDateRegex.findAll(normalized).map { it.range }.toList()
+        val urlRanges = urlRegex.findAll(normalized).map { it.range }.toList()
+        val distantExplicitCodeRanges = distantExplicitCodeRegex.findAll(normalized).map { it.range }.toList()
+        val contactRanges = contactContextRegex.findAll(normalized).map { it.range }.toList()
+
         val candidates = candidateRegex.findAll(normalized)
-            .filter { match ->
-                val code = match.groupValues[1]
-                !nonOtpAlphanumericRegex.matches(code) && when {
-                    code.contains('-') -> code.any(Char::isDigit) && code.any(Char::isLetter)
-                    else -> code.all(Char::isDigit) || (code.any(Char::isDigit) && code.any(Char::isLetter))
-                }
-            }
             .mapNotNull { match ->
-                val code = match.groupValues[1]
+                val rawCode = match.groupValues[1]
+                val isNumericSegmented = numericSegmentRegex.matches(rawCode)
+                val code = if (isNumericSegmented) rawCode.filter(Char::isDigit) else rawCode
+                val eligibleShape = !nonOtpAlphanumericRegex.matches(code) && when {
+                    isNumericSegmented -> true
+                    rawCode.contains('-') -> rawCode.any(Char::isDigit) && rawCode.any(Char::isLetter)
+                    else -> rawCode.all(Char::isDigit) || (rawCode.any(Char::isDigit) && rawCode.any(Char::isLetter))
+                }
+                if (!eligibleShape) return@mapNotNull null
+
                 val eligibleBindings = bindings.filter { (rule, range) ->
                     minDistance(match.range, range) <= rule.maxDistance && when (rule.codePosition) {
                         CodePosition.AFTER -> match.range.first > range.last
@@ -142,12 +178,21 @@ object OtpParser {
                 val localContextStart = (match.range.first - 10).coerceAtLeast(0)
                 val localContextEnd = (match.range.last + 11).coerceAtMost(normalized.length)
                 val localContext = normalized.substring(localContextStart, localContextEnd)
+                val prefixContext = normalized.substring((match.range.first - 12).coerceAtLeast(0), match.range.first)
+                val suffixContext = normalized.substring(
+                    (match.range.last + 1).coerceAtMost(normalized.length),
+                    (match.range.last + 13).coerceAtMost(normalized.length),
+                )
+                val immediatePrefix = normalized.substring((match.range.first - 36).coerceAtLeast(0), match.range.first)
+                val overlapsTimeOrDate = timeOrDateRanges.any { match.range.overlaps(it) }
+                val overlapsUrl = urlRanges.any { match.range.overlaps(it) }
                 if (closestKeyword.remote &&
                     (moneyTermRegex.containsMatchIn(context) ||
                         referenceContextRegex.containsMatchIn(context) ||
                         contactContextRegex.containsMatchIn(localContext) ||
-                        timeOrDateRegex.findAll(normalized).any { match.range.overlaps(it.range) } ||
-                        urlRegex.findAll(normalized).any { match.range.overlaps(it.range) })
+                        nonAuthImmediatePrefixRegex.containsMatchIn(immediatePrefix) ||
+                        overlapsTimeOrDate ||
+                        overlapsUrl)
                 ) return@mapNotNull null
                 var score = 25
                 score += when {
@@ -169,25 +214,28 @@ object OtpParser {
                     normalized[match.range.first - 2].isLetter() &&
                     normalized[match.range.first - 1] == '-'
                 if (hasLetterHyphenPrefix && distance <= 24) score += 10
-                val explicitCodeDistance = distantExplicitCodeRegex.findAll(normalized)
-                    .minOfOrNull { keyword -> minDistance(match.range, keyword.range) }
+                val explicitCodeDistance = distantExplicitCodeRanges
+                    .minOfOrNull { range -> minDistance(match.range, range) }
                 if (explicitCodeDistance != null && explicitCodeDistance <= 64 && distance > 24) {
                     score += 35
                 }
                 if (validityRegex.containsMatchIn(context)) score += 5
                 if (secrecyRegex.containsMatchIn(context)) score += 8
                 if (authContextRegex.containsMatchIn(context)) score += 5
-                if (moneyContextRegex.containsMatchIn(localContext) && !(followsKeyword && distance <= 4)) score -= 70
-                if (timeOrDateRegex.findAll(normalized).any { match.range.overlaps(it.range) }) score -= 50
-                val nearestContact = contactContextRegex.findAll(normalized)
-                    .minByOrNull { contact -> minDistance(match.range, contact.range) }
-                val contactDistance = nearestContact?.let { minDistance(match.range, it.range) }
-                val contactBeforeCandidate = nearestContact?.range?.last?.let { it < match.range.first } == true
+                if (moneyPrefixRegex.containsMatchIn(prefixContext) ||
+                    moneySuffixRegex.containsMatchIn(suffixContext)
+                ) score -= 70
+                if (nonAuthImmediatePrefixRegex.containsMatchIn(immediatePrefix)) score -= 90
+                if (overlapsTimeOrDate) score -= 50
+                val nearestContact = contactRanges
+                    .minByOrNull { range -> minDistance(match.range, range) }
+                val contactDistance = nearestContact?.let { minDistance(match.range, it) }
+                val contactBeforeCandidate = nearestContact?.last?.let { it < match.range.first } == true
                 if (nearestContact != null && contactDistance != null && contactDistance <= 24 &&
                     (contactBeforeCandidate || distance > 12)
                 ) score -= 90
                 if (referenceContextRegex.containsMatchIn(context)) score -= 60
-                if (urlRegex.findAll(normalized).any { match.range.overlaps(it.range) }) score -= 100
+                if (overlapsUrl) score -= 100
                 if (code.toSet().size == 1) score -= 20
                 Candidate(code, score.coerceIn(0, 100), match.range)
             }

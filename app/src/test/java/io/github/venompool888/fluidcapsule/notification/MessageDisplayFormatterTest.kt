@@ -82,6 +82,11 @@ class MessageDisplayFormatterTest {
         assertEquals("1234567", MessageDisplayFormatter.compactChipText("  1234567890  "))
         assertEquals("Line1 L", MessageDisplayFormatter.compactChipText("Line1\nLine2"))
         assertEquals("Elva", MessageDisplayFormatter.compactChipText("Elva"))
+        // Must never split a UTF-16 surrogate pair at the 7-char boundary.
+        val emojiChip = MessageDisplayFormatter.compactChipText("abcde\uD83D\uDE00\uD83D\uDE00")
+        assertEquals("abcde\uD83D\uDE00", emojiChip)
+        val cutAtSurrogate = MessageDisplayFormatter.compactChipText("abcdef\uD83D\uDE00")
+        assertEquals("abcdef", cutAtSurrogate)
     }
 
     private fun format(messageTexts: List<String>, primaryText: String): String =

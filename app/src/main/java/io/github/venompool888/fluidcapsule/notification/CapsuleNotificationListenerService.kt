@@ -1,9 +1,9 @@
 package io.github.venompool888.fluidcapsule.notification
 
-import android.provider.Telephony
 import android.app.Notification
-import android.os.Build
 import android.content.ComponentName
+import android.os.Build
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.github.venompool888.fluidcapsule.R
@@ -13,23 +13,98 @@ import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsStore
 import io.github.venompool888.fluidcapsule.history.NotificationHistoryStore
+import io.github.venompool888.fluidcapsule.integration.DownloadProgressParser
 import io.github.venompool888.fluidcapsule.integration.DownloadProgressTracker
 import io.github.venompool888.fluidcapsule.integration.KnownNotificationAdapter
 import io.github.venompool888.fluidcapsule.integration.KnownNotificationDecision
+import io.github.venompool888.fluidcapsule.integration.NotificationStageClassifier
 import io.github.venompool888.fluidcapsule.parser.OtpParseResult
 import io.github.venompool888.fluidcapsule.parser.OtpParser
 import io.github.venompool888.fluidcapsule.parser.OtpPresentationFormatter
 import io.github.venompool888.fluidcapsule.parser.VerificationLinkParser
-import io.github.venompool888.fluidcapsule.rules.RuleRuntime
+import io.github.venompool888.fluidcapsule.parser.VerificationLinkRequest
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
 import io.github.venompool888.fluidcapsule.publisher.NotificationFactory
 import io.github.venompool888.fluidcapsule.publisher.PublisherRouter
-import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
+import io.github.venompool888.fluidcapsule.rules.RulePack
+import io.github.venompool888.fluidcapsule.rules.RuleRuntime
 import io.github.venompool888.fluidcapsule.settings.AppRuleStore
+import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 import io.github.venompool888.fluidcapsule.settings.activeLocale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+
+internal class PendingDismissalQueue(
+    private val ttlMillis: Long = DEFAULT_TTL_MILLIS,
+    private val maxSize: Int = DEFAULT_MAX_SIZE,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val entries = LinkedHashMap<String, Long>()
+
+    @Synchronized
+    fun enqueue(key: String): Boolean {
+        if (!isDismissibleSourceKey(key)) return false
+        val now = clock()
+        pruneExpiredLocked(now)
+        entries.remove(key)
+        entries[key] = now + ttlMillis
+        while (entries.size > maxSize) {
+            val oldestKey = entries.entries.firstOrNull()?.key ?: break
+            entries.remove(oldestKey)
+        }
+        return true
+    }
+
+    @Synchronized
+    fun consumeIfPending(key: String): Boolean {
+        val now = clock()
+        pruneExpiredLocked(now)
+        val expiresAt = entries.remove(key) ?: return false
+        return expiresAt > now
+    }
+
+    @Synchronized
+    fun drainForActiveKeys(activeKeys: Set<String>): List<String> {
+        val now = clock()
+        pruneExpiredLocked(now)
+        val toCancel = entries.entries
+            .filter { (key, expiresAt) -> expiresAt > now && key in activeKeys }
+            .map { it.key }
+        entries.clear()
+        return toCancel
+    }
+
+    @Synchronized
+    fun size(): Int {
+        pruneExpiredLocked(clock())
+        return entries.size
+    }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+    }
+
+    private fun pruneExpiredLocked(now: Long) {
+        val iterator = entries.entries.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next().value <= now) {
+                iterator.remove()
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_TTL_MILLIS = 30_000L
+        const val DEFAULT_MAX_SIZE = 64
+
+        fun isDismissibleSourceKey(key: String?): Boolean {
+            if (key.isNullOrBlank()) return false
+            if (key.startsWith("sync:")) return false
+            return key.contains('|')
+        }
+    }
+}
 
 class CapsuleNotificationListenerService : NotificationListenerService() {
     private var lastMirroredSourceKey: String? = null
@@ -48,7 +123,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
         val currentNotifications = runCatching { activeNotifications.orEmpty().toList() }
             .getOrDefault(emptyList())
         drainPendingDismissals(currentNotifications)
-        historyExecutor.execute {
+        runHistoryTask {
             NotificationHistoryStore.reconcileActiveNotifications(
                 applicationContext,
                 currentNotifications.mapTo(mutableSetOf()) { it.key },
@@ -64,7 +139,9 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         if (connectedInstance === this) connectedInstance = null
         DiagnosticsStore.markListenerConnected(this, false)
-        requestRebind(ComponentName(this, CapsuleNotificationListenerService::class.java))
+        runCatching {
+            requestRebind(ComponentName(this, CapsuleNotificationListenerService::class.java))
+        }
         super.onListenerDisconnected()
     }
 
@@ -79,23 +156,37 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationRankingUpdate(rankingMap: RankingMap) {
-        val sourceKey = lastMirroredSourceKey ?: return
-        val features = rankingFeatures(rankingMap, sourceKey)
-        if (features.smartReplies.isEmpty() || features.smartReplies == lastSmartReplies) return
-        activeNotifications.firstOrNull { it.key == sourceKey }
-            ?.let { processNotification(it, rankingMap, recordHistory = false) }
+        runCatching {
+            val sourceKey = lastMirroredSourceKey ?: return
+            val features = rankingFeatures(rankingMap, sourceKey)
+            if (features.smartReplies.isEmpty() || features.smartReplies == lastSmartReplies) return
+            activeNotifications.orEmpty().firstOrNull { it.key == sourceKey }
+                ?.let { processNotification(it, rankingMap, recordHistory = false) }
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        handleNotificationRemoved(sbn, reason = null)
+    }
+
+    override fun onNotificationRemoved(
+        sbn: StatusBarNotification,
+        rankingMap: RankingMap,
+        reason: Int,
+    ) {
+        handleNotificationRemoved(sbn, reason = reason)
+    }
+
+    private fun handleNotificationRemoved(sbn: StatusBarNotification, reason: Int?) {
         if (sbn.packageName != packageName) {
             tencentMessages.remove(sbn.key)
             val removedDownload = downloadProgressTracker.onRemoved(sbn.key)
-            if (removedDownload?.lastFraction != null && removedDownload.lastFraction >= 0.90f) {
+            if (shouldMorphRemovedDownloadToComplete(removedDownload?.lastFraction, reason)) {
                 CapsuleCoordinator.finishDownloadSourceEvent(this, sbn.key)
             } else {
                 CapsuleCoordinator.removeSourceEvent(this, sbn.key)
             }
-            historyExecutor.execute {
+            runHistoryTask {
                 NotificationHistoryStore.markRemoved(applicationContext, sbn.key)
             }
         }
@@ -118,13 +209,12 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
     ) {
         if (sbn.packageName == packageName) return
 
-        DiagnosticsStore.markNotificationSeen(this, sbn.packageName)
         val normalized = NotificationNormalizer.normalize(sbn)
         val appRule = AppRuleStore.get(this, sbn.packageName)
         val shouldRecordHistory = recordHistory &&
             UserSettings.notificationHistoryEnabled(this) && appRule.recordHistory
         if (shouldRecordHistory) {
-            historyExecutor.execute {
+            runHistoryTask {
                 NotificationHistoryStore.record(applicationContext, normalized)
                 NotificationHistoryStore.purgeExpiredForCurrentPolicy(applicationContext)
             }
@@ -134,23 +224,50 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 packageManager.getApplicationInfo(normalized.packageName, 0),
             ).toString()
         }.getOrDefault(normalized.packageName)
+        val locale = activeLocale()
 
         if (!normalized.isGroupSummary && UserSettings.downloadCapsuleEnabled(this)) {
-            val downloadEvent = downloadProgressTracker.process(
-                context = this,
-                notification = normalized,
-                appLabel = appLabel,
-            )
-            if (downloadEvent != null) {
-                DiagnosticsStore.markParse(this, "DOWNLOAD_PROGRESS_${normalized.packageName}")
-                PublisherRouter.publish(this, downloadEvent)
-                recordDecision(
-                    shouldRecordHistory,
-                    normalized.notificationKey,
-                    "PUBLISHED",
-                    getString(R.string.listener_detail_download),
+            val downloadRuleMatch = evaluateDownloadAppRule(appRule, normalized, locale)
+            if (!downloadRuleMatch.matches) {
+                downloadProgressTracker.onRemoved(normalized.notificationKey)
+                if (DownloadProgressParser.parse(normalized, wasTracked = false) != null) {
+                    DiagnosticsStore.markParse(this, "SKIPPED_DOWNLOAD_APP_RULE")
+                    recordDecision(
+                        shouldRecordHistory,
+                        normalized.notificationKey,
+                        "FILTERED",
+                        downloadRuleMatch.detail,
+                    )
+                    return
+                }
+            } else {
+                val downloadEvent = downloadProgressTracker.process(
+                    context = this,
+                    notification = normalized,
+                    appLabel = appLabel,
                 )
-                return
+                if (downloadEvent != null) {
+                    DiagnosticsStore.markNotificationAndParse(
+                        this,
+                        normalized.packageName,
+                        "DOWNLOAD_PROGRESS_${normalized.packageName}",
+                    )
+                    PublisherRouter.publish(
+                        this,
+                        if (appRule.priority != 0) {
+                            downloadEvent.copy(priorityAdjustment = appRule.priority)
+                        } else {
+                            downloadEvent
+                        },
+                    )
+                    recordDecision(
+                        shouldRecordHistory,
+                        normalized.notificationKey,
+                        "PUBLISHED",
+                        getString(R.string.listener_detail_download),
+                    )
+                    return
+                }
             }
         }
 
@@ -158,6 +275,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
         val isDefaultSms = defaultSmsPackage != null && sbn.packageName == defaultSmsPackage
         val isWhitelisted = NotificationWhitelist.contains(this, sbn.packageName)
         if (!isDefaultSms && !isWhitelisted) {
+            // Avoid persisting non-whitelisted package names into diagnostics preferences.
             DiagnosticsStore.markParse(this, "SKIPPED_NOT_WHITELISTED")
             recordDecision(
                 shouldRecordHistory,
@@ -169,7 +287,11 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
         }
 
         if (normalized.isGroupSummary || normalized.combinedText.isBlank()) {
-            DiagnosticsStore.markParse(this, "SKIPPED_EMPTY_OR_GROUP_SUMMARY")
+            DiagnosticsStore.markNotificationAndParse(
+                this,
+                normalized.packageName,
+                "SKIPPED_EMPTY_OR_GROUP_SUMMARY",
+            )
             recordDecision(
                 shouldRecordHistory,
                 normalized.notificationKey,
@@ -178,22 +300,28 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
             )
             return
         }
-        val locale = activeLocale()
         val ruleMatch = appRule.matches(normalized.combinedText, locale)
         if (!ruleMatch.matches) {
-            DiagnosticsStore.markParse(this, "SKIPPED_APP_RULE")
+            DiagnosticsStore.markNotificationAndParse(this, normalized.packageName, "SKIPPED_APP_RULE")
             recordDecision(shouldRecordHistory, normalized.notificationKey, "FILTERED", ruleMatch.detail)
             return
         }
-        // Parse only the currently displayed message. Aggregated text can contain the
-        // conversation title and stale MessagingStyle messages, which must never become
-        // OTP candidates for the latest notification.
+        // Parse the current message (and title when needed for email subjects or split title/body
+        // OTPs), while still excluding stale historic MessagingStyle entries from combinedText.
         val rules = RuleRuntime.current(this)
-        val otpResult = OtpParser.parse(normalized.primaryText, rules)
-        val verificationRequest = VerificationLinkParser.parse(normalized.primaryText, rules)
+        val otpResult = parseOtpForNotification(normalized.title, normalized.primaryText, rules)
+        val verificationRequest = parseVerificationForNotification(
+            normalized.title,
+            normalized.primaryText,
+            rules,
+        )
         when (val result = otpResult) {
             is OtpParseResult.Success -> {
-                DiagnosticsStore.markParse(this, "OTP_SUCCESS_${result.confidence}")
+                DiagnosticsStore.markNotificationAndParse(
+                    this,
+                    normalized.packageName,
+                    "OTP_SUCCESS_${result.confidence}",
+                )
                 val now = System.currentTimeMillis()
                 val ttlMinutes = appRule.ttlMinutes.takeIf { it > 0 }
                     ?: result.validForMinutes?.coerceIn(1, 30)
@@ -236,12 +364,27 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 return
             }
             is OtpParseResult.Ambiguous -> {
-                DiagnosticsStore.markParse(this, "OTP_AMBIGUOUS_${result.candidateCount}")
+                DiagnosticsStore.markNotificationAndParse(
+                    this,
+                    normalized.packageName,
+                    "OTP_AMBIGUOUS_${result.candidateCount}",
+                )
             }
-            OtpParseResult.None -> DiagnosticsStore.markParse(this, "NO_OTP")
+            OtpParseResult.None -> DiagnosticsStore.markNotificationAndParse(
+                this,
+                normalized.packageName,
+                "NO_OTP",
+            )
         }
 
-        if (verificationRequest != null) {
+        val suppressedPromoStage = verificationRequest != null &&
+            verificationRequest.url == null &&
+            NotificationStageClassifier.classify(
+                normalized.packageName,
+                normalized.combinedText,
+                locale,
+            )?.suppress == true
+        if (verificationRequest != null && !suppressedPromoStage) {
             val action = verificationRequest.url?.let(CapsuleAction::OpenVerificationLink)
                 ?: normalized.contentIntent?.let(CapsuleAction::OpenOriginal)
             if (action != null) {
@@ -323,12 +466,7 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
                 DiagnosticsStore.markParse(this, "KNOWN_APP_${normalized.packageName}")
                 PublisherRouter.publish(
                     this,
-                    decision.event.copy(
-                        expiresAtMillis = now + AppRuleStore.effectiveTtlMinutes(this, normalized.packageName) * 60_000L,
-                        body = decision.event.body.take(appRule.maxBodyChars),
-                        expandedBody = decision.event.expandedBody?.take(appRule.maxBodyChars),
-                        priorityAdjustment = appRule.priority,
-                    ),
+                    KnownNotificationAdapter.applyAppRule(decision.event, appRule, now),
                 )
                 recordDecision(
                     shouldRecordHistory,
@@ -412,16 +550,15 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
     }
 
     private fun dismissIfPending(sbn: StatusBarNotification): Boolean {
-        if (!pendingDismissals.remove(sbn.key)) return false
+        if (!pendingDismissals.consumeIfPending(sbn.key)) return false
         runCatching { cancelNotification(sbn.key) }
         return true
     }
 
     private fun drainPendingDismissals(currentNotifications: List<StatusBarNotification>) {
         val activeKeys = currentNotifications.mapTo(mutableSetOf()) { it.key }
-        pendingDismissals.toList().forEach { key ->
-            if (key in activeKeys) runCatching { cancelNotification(key) }
-            pendingDismissals.remove(key)
+        pendingDismissals.drainForActiveKeys(activeKeys).forEach { key ->
+            runCatching { cancelNotification(key) }
         }
     }
 
@@ -438,9 +575,14 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
 
     private fun recordDecision(enabled: Boolean, key: String, decision: String, detail: String) {
         if (!enabled) return
-        historyExecutor.execute {
+        runHistoryTask {
             NotificationHistoryStore.updateDecision(applicationContext, key, decision, detail)
         }
+    }
+
+    private fun runHistoryTask(block: () -> Unit) {
+        if (historyExecutor.isShutdown) return
+        runCatching { historyExecutor.execute(block) }
     }
 
     private fun rankingFeatures(rankingMap: RankingMap, key: String): RankingFeatures {
@@ -465,17 +607,85 @@ class CapsuleNotificationListenerService : NotificationListenerService() {
     companion object {
         @Volatile
         private var connectedInstance: CapsuleNotificationListenerService? = null
-        private val pendingDismissals = ConcurrentHashMap.newKeySet<String>()
+        private val pendingDismissals = PendingDismissalQueue()
 
         fun requestSourceNotificationDismissal(
             context: android.content.Context,
             notificationKey: String?,
+        ): Boolean = dispatchSourceNotificationDismissal(
+            notificationKey = notificationKey,
+            connectedDismissNow = connectedInstance?.let { instance ->
+                { key -> instance.dismissSourceNotificationNow(key) }
+            },
+            pendingQueue = pendingDismissals,
+            requestRebind = {
+                runCatching {
+                    requestRebind(ComponentName(context, CapsuleNotificationListenerService::class.java))
+                }
+            },
+        )
+
+        internal fun dispatchSourceNotificationDismissal(
+            notificationKey: String?,
+            connectedDismissNow: ((String) -> Boolean)?,
+            pendingQueue: PendingDismissalQueue,
+            requestRebind: () -> Unit,
         ): Boolean {
-            val key = notificationKey?.takeIf(String::isNotBlank) ?: return false
-            if (connectedInstance?.dismissSourceNotificationNow(key) == true) return true
-            pendingDismissals.add(key)
-            requestRebind(ComponentName(context, CapsuleNotificationListenerService::class.java))
+            val key = notificationKey?.takeIf(PendingDismissalQueue::isDismissibleSourceKey)
+                ?: return false
+            // When the listener is connected, an absent key means the source notification is
+            // already gone. Never enqueue it into pendingDismissals or trigger requestRebind(),
+            // or a future notification reusing the same key would be silently killed.
+            if (connectedDismissNow != null) {
+                return connectedDismissNow(key)
+            }
+            if (!pendingQueue.enqueue(key)) return false
+            requestRebind()
             return true
+        }
+
+        internal fun evaluateDownloadAppRule(
+            appRule: io.github.venompool888.fluidcapsule.settings.AppRule,
+            notification: NormalizedNotification,
+            locale: java.util.Locale = java.util.Locale.ENGLISH,
+        ): io.github.venompool888.fluidcapsule.settings.RuleMatchResult {
+            val downloadRuleText = listOf(
+                notification.combinedText,
+                notification.subText,
+                notification.infoText,
+            ).filter(String::isNotBlank).joinToString("\n")
+            return appRule.matches(downloadRuleText, locale)
+        }
+
+        internal fun shouldMorphRemovedDownloadToComplete(
+            lastFraction: Float?,
+            removalReason: Int?,
+        ): Boolean = lastFraction != null &&
+            lastFraction >= 0.90f &&
+            (removalReason == REASON_APP_CANCEL || removalReason == REASON_APP_CANCEL_ALL)
+
+        internal fun parseOtpForNotification(
+            title: String,
+            primaryText: String,
+            rules: RulePack = RulePack.EMPTY,
+        ): OtpParseResult {
+            val primaryResult = OtpParser.parse(primaryText, rules)
+            if (primaryResult != OtpParseResult.None) return primaryResult
+            val titleAndPrimary = NotificationNormalizer.buildParseText(title, primaryText)
+            if (titleAndPrimary == primaryText.trim()) return primaryResult
+            return OtpParser.parse(titleAndPrimary, rules)
+        }
+
+        internal fun parseVerificationForNotification(
+            title: String,
+            primaryText: String,
+            rules: RulePack = RulePack.EMPTY,
+        ): VerificationLinkRequest? {
+            val primaryResult = VerificationLinkParser.parse(primaryText, rules)
+            if (primaryResult?.url != null) return primaryResult
+            val titleAndPrimary = NotificationNormalizer.buildParseText(title, primaryText)
+            if (titleAndPrimary == primaryText.trim()) return primaryResult
+            return VerificationLinkParser.parse(titleAndPrimary, rules) ?: primaryResult
         }
     }
 }

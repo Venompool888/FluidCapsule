@@ -8,7 +8,10 @@ import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.core.CapsulePrivacy
 import io.github.venompool888.fluidcapsule.notification.MessageDisplayFormatter
 import io.github.venompool888.fluidcapsule.notification.NormalizedNotification
+import io.github.venompool888.fluidcapsule.settings.AppLocaleBucket
+import io.github.venompool888.fluidcapsule.settings.AppRule
 import io.github.venompool888.fluidcapsule.settings.activeLocale
+import io.github.venompool888.fluidcapsule.settings.appLocaleBucket
 
 object KnownNotificationAdapter {
     fun adapt(
@@ -74,6 +77,26 @@ object KnownNotificationAdapter {
         )
     }
 
+    internal fun applyAppRule(
+        event: CapsuleEvent,
+        appRule: AppRule,
+        nowMillis: Long,
+    ): CapsuleEvent {
+        // Preserve KnownNotificationAdapter's stage-specific TTL (e.g. 60s terminal, 20m active)
+        // unless the user explicitly configured a per-app ttlMinutes override (> 0).
+        val resolvedExpiresAt = if (appRule.ttlMinutes > 0) {
+            nowMillis + appRule.ttlMinutes * 60_000L
+        } else {
+            event.expiresAtMillis
+        }
+        return event.copy(
+            expiresAtMillis = resolvedExpiresAt,
+            body = event.body.take(appRule.maxBodyChars),
+            expandedBody = event.expandedBody?.take(appRule.maxBodyChars),
+            priorityAdjustment = appRule.priority,
+        )
+    }
+
     private fun adaptCompletedSpeedtest(
         notification: NormalizedNotification,
         showContent: Boolean,
@@ -82,6 +105,11 @@ object KnownNotificationAdapter {
     ): KnownNotificationDecision? {
         val snapshot = SpeedtestTextParser.parse(notification.combinedText.lines()) ?: return null
         if (snapshot.downloadMbps == null && snapshot.uploadMbps == null) return null
+        val fallbackTitle = when (locale.appLocaleBucket()) {
+            AppLocaleBucket.ZH -> "测速完成"
+            AppLocaleBucket.RU -> "Тест завершён"
+            AppLocaleBucket.EN -> "Test Complete"
+        }
         return KnownNotificationDecision.Publish(
             CapsuleEvent(
                 sourcePackage = notification.packageName,
@@ -90,9 +118,9 @@ object KnownNotificationAdapter {
                 sourceLargeIcon = notification.largeIcon,
                 eventId = notification.notificationKey,
                 kind = CapsuleKind.NOTIFICATION,
-                title = notification.title.ifBlank { "Test Complete" },
+                title = notification.title.ifBlank { fallbackTitle },
                 shortText = MessageDisplayFormatter.compactChipText(snapshot.completedNotificationShortText(locale)),
-                body = snapshot.completedNotificationBody(),
+                body = snapshot.completedNotificationBody(locale),
                 action = notification.contentIntent?.let(CapsuleAction::OpenOriginal) ?: CapsuleAction.None,
                 privacy = if (showContent) CapsulePrivacy.SHOW_FULL else CapsulePrivacy.HIDE_SENSITIVE,
                 createdAtMillis = now,

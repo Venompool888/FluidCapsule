@@ -28,6 +28,7 @@ internal class TencentMessageAccumulator(
 
     private val states = mutableMapOf<String, State>()
 
+    @Synchronized
     fun update(
         packageName: String,
         notificationKey: String,
@@ -39,8 +40,15 @@ internal class TencentMessageAccumulator(
         states.entries.removeAll { nowMillis - it.value.lastSeenMillis > staleAfterMillis }
         val stateKey = "$notificationKey\u0000${snapshot.conversationTitle}"
         val previous = states[stateKey]
+        // WeChat and QQ omit the "[N条]" / "(N条新消息)" badge when unread count drops to 1.
+        // Treat transitioning from an explicit multi-message count (>= 2) back to an uncounted
+        // single message as a reset so read messages are never resurrected.
+        val countDroppedToSingle = previous?.reportedCount != null &&
+            previous.reportedCount!! >= 2 &&
+            snapshot.reportedCount == null
         val shouldReset = previous == null ||
             snapshot.reportedCount == 1 ||
+            countDroppedToSingle ||
             (snapshot.reportedCount != null &&
                 previous.reportedCount != null &&
                 snapshot.reportedCount < previous.reportedCount!!)
@@ -74,6 +82,7 @@ internal class TencentMessageAccumulator(
         return Presentation(snapshot.conversationTitle, state.messages.toList())
     }
 
+    @Synchronized
     fun remove(notificationKey: String) {
         val prefix = "$notificationKey\u0000"
         states.keys.removeAll { it.startsWith(prefix) }

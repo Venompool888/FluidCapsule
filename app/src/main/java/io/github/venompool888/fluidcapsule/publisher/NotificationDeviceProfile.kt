@@ -16,7 +16,11 @@ internal enum class NotificationDeviceProfile(
             val deviceBrand = brand.trim()
             return when {
                 maker.equals("OPPO", ignoreCase = true) ||
-                    deviceBrand.equals("OPPO", ignoreCase = true) -> OPPO
+                    deviceBrand.equals("OPPO", ignoreCase = true) ||
+                    maker.equals("OnePlus", ignoreCase = true) ||
+                    deviceBrand.equals("OnePlus", ignoreCase = true) ||
+                    maker.equals("realme", ignoreCase = true) ||
+                    deviceBrand.equals("realme", ignoreCase = true) -> OPPO
                 maker.equals("Google", ignoreCase = true) &&
                     model.trim().let {
                         it.equals("Pixel", ignoreCase = true) ||
