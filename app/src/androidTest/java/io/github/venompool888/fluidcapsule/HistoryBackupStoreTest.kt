@@ -230,4 +230,107 @@ class HistoryBackupStoreTest {
         assertEquals("TEST ONLY 原文", saved.single().primaryText)
         assertEquals(2, NotificationHistoryStore.forPackage(context, source).size)
     }
+
+    @Test fun repostedNotificationAfterRemovalReactivatesRowWithoutSilentDrop() {
+        val notif = notification(99, "您的验证码是 739104")
+        NotificationHistoryStore.record(context, notif)
+        NotificationHistoryStore.markRemoved(context, notif.notificationKey)
+
+        // Reposting the exact same notification (same fingerprint) must reactivate it rather than silently drop.
+        NotificationHistoryStore.record(context, notif)
+        NotificationHistoryStore.updateDecision(context, notif.notificationKey, "PUBLISHED", "OTP published")
+
+        val rows = NotificationHistoryStore.forPackage(context, source)
+        assertEquals(1, rows.size)
+        assertEquals("PUBLISHED", rows.single().decision)
+        assertEquals("OTP published", rows.single().decisionDetail)
+        assertEquals("739104", rows.single().otpCode)
+    }
+
+    @Test fun fts5SearchCursorPaginationAndPersistedOtpFilterWorkEndToEnd() {
+        val baseTime = System.currentTimeMillis() - 10_000L
+        val entries = listOf(
+            entry(1, baseTime + 1_000L).copy(title = "银行通知", primaryText = "您的验证码是 482913", combinedText = "您的验证码是 482913", decision = "PUBLISHED"),
+            entry(2, baseTime + 2_000L).copy(title = "微信消息", primaryText = "晚上一起吃饭", combinedText = "晚上一起吃饭", decision = "SKIPPED"),
+            entry(3, baseTime + 3_000L).copy(title = "Login Alert", primaryText = "Your verification code is 991204", combinedText = "Your verification code is 991204", decision = "PUBLISHED"),
+            entry(4, baseTime + 4_000L).copy(title = "Special", primaryText = "Test OR \"*\" syntax", combinedText = "Test OR \"*\" syntax", decision = "FILTERED"),
+        )
+        NotificationHistoryStore.importBackup(context, archive(*entries.toTypedArray()), oldPolicy, false)
+
+        // FTS5 trigram matches CJK 3+ char substring and neutralizes FTS5 operators safely.
+        val cjkPage = NotificationHistoryStore.forPackagePage(context, source, query = "验证码")
+        assertEquals(1L, cjkPage.totalMatching)
+        assertEquals("482913", cjkPage.entries.single().otpCode)
+
+        val shortFallback = NotificationHistoryStore.forPackagePage(context, source, query = "微信")
+        assertEquals(1L, shortFallback.totalMatching)
+        assertEquals("微信消息", shortFallback.entries.single().title)
+
+        val operatorSafe = NotificationHistoryStore.forPackagePage(context, source, query = "OR \"*\"")
+        assertEquals(1L, operatorSafe.totalMatching)
+        assertEquals("Special", operatorSafe.entries.single().title)
+
+        // Persisted OTP filter works without scanning regexes.
+        val otpPage = NotificationHistoryStore.forPackagePage(context, source, hasOtpOnly = true)
+        assertEquals(2L, otpPage.totalMatching)
+        assertEquals(setOf("482913", "991204"), otpPage.entries.mapNotNull { it.otpCode }.toSet())
+
+        // Keyset pagination iterates all 4 rows cleanly across pages of size 2 without overlap.
+        val page1 = NotificationHistoryStore.forPackagePage(context, source, limit = 2)
+        assertEquals(4L, page1.totalMatching)
+        assertEquals(2, page1.entries.size)
+        assertTrue(page1.hasMore)
+        assertNotNull(page1.nextBeforeCapturedAt)
+        assertNotNull(page1.nextBeforeId)
+
+        val page2 = NotificationHistoryStore.forPackagePage(
+            context,
+            source,
+            beforeCapturedAt = page1.nextBeforeCapturedAt,
+            beforeId = page1.nextBeforeId,
+            limit = 2,
+        )
+        assertEquals(4L, page2.totalMatching)
+        assertEquals(2, page2.entries.size)
+        assertFalse(page2.hasMore)
+        assertNull(page2.nextBeforeCapturedAt)
+        assertEquals(4, (page1.entries + page2.entries).map { it.id }.toSet().size)
+    }
+
+    @Test fun encryptedStoreExportAndImportRoundTripRejectsWrongPassphrase() {
+        val passphrase = "android-test-passphrase".toCharArray()
+        NotificationHistoryStore.record(context, notification(1, "Secret OTP 554433"))
+        val encryptedFile = File.createTempFile("enc-store-", ".json", context.cacheDir).also { files += it }
+        encryptedFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+            NotificationHistoryStore.exportBackup(context, writer, "test", System.currentTimeMillis(), passphrase)
+        }
+        assertTrue(NotificationHistoryBackupCodec.isEncrypted(encryptedFile))
+        assertFalse(encryptedFile.readText().contains("554433"))
+
+        NotificationHistoryStore.deletePackage(context, source)
+        assertTrue(NotificationHistoryStore.forPackage(context, source).isEmpty())
+
+        assertThrows(BackupDecryptionException::class.java) {
+            NotificationHistoryStore.importBackup(context, encryptedFile, oldPolicy, false, oldPolicy.cutoffMillis(), "wrong".toCharArray())
+        }
+        assertTrue(NotificationHistoryStore.forPackage(context, source).isEmpty())
+
+        val result = NotificationHistoryStore.importBackup(context, encryptedFile, oldPolicy, false, oldPolicy.cutoffMillis(), passphrase)
+        assertTrue(result.inserted >= 1L)
+        assertEquals("Secret OTP 554433", NotificationHistoryStore.forPackage(context, source).single().primaryText)
+    }
+
+    @Test fun schemaIncludesSecureDeleteIndexesAndFts5Table() {
+        NotificationHistoryStore.count(context)
+        context.openOrCreateDatabase("notification_history.db", Context.MODE_PRIVATE, null).use { db ->
+            val objects = mutableSetOf<String>()
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type IN ('index', 'table')", null).use { cursor ->
+                while (cursor.moveToNext()) objects += cursor.getString(0)
+            }
+            assertTrue("history_active_only" in objects)
+            assertTrue("history_decision_captured" in objects)
+            assertTrue("history_has_otp_captured" in objects)
+            assertTrue("notification_history_fts" in objects)
+        }
+    }
 }

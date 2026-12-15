@@ -11,4 +11,8 @@ data class NotificationHistoryEntry(
     val capturedAtMillis: Long,
     val decision: String,
     val decisionDetail: String,
-)
+    val otpCode: String? = null,
+) {
+    val hasOtp: Boolean
+        get() = !otpCode.isNullOrBlank()
+}
