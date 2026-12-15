@@ -7,7 +7,6 @@ import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -41,6 +40,7 @@ import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.CapsuleKind
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
 import io.github.venompool888.fluidcapsule.publisher.CapsuleCoordinator
+import io.github.venompool888.fluidcapsule.settings.ResolvedCapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
@@ -56,12 +56,6 @@ import kotlin.math.roundToInt
 
 internal object OtpCapsuleOverlayController {
     private const val COPY_CONFIRM_HOLD_MS = 850L
-    private const val EMERALD_SUCCESS_COLOR = 0xFF0F7E6A.toInt()
-    private const val ISLAND_COPY_MINT = 0xFF2AD4B8.toInt()
-    private const val PITCH_BLACK = 0xFF000000.toInt()
-    private const val ISLAND_STROKE_COLOR = 0x29FFFFFF
-    private const val ISLAND_RIPPLE_COLOR = 0x26FFFFFF
-    private const val ISLAND_LABEL_COLOR = 0xD9FFFFFF.toInt()
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -180,13 +174,25 @@ internal object OtpCapsuleOverlayController {
         }
         removeOverlayImmediate()
 
+        val skin = UserSettings.resolvedCapsuleSkin(appContext)
         val (refs, params) = if (effectivePresentation.surfaceMode == OtpOverlaySurfaceMode.ACCESSIBILITY_ISLAND) {
             val spec = computeDynamicIslandSpec(hostContext, windowManager)
-            buildDynamicIslandView(hostContext, effectivePresentation, sourceSmallIcon, spec) to
+            val tokens = OverlaySkinPalette.forOtp(
+                context = appContext,
+                skin = skin,
+                isIsland = true,
+                accentColor = effectivePresentation.accentColor,
+            )
+            buildDynamicIslandView(hostContext, effectivePresentation, sourceSmallIcon, spec, skin, tokens) to
                 buildAccessibilityIslandLayoutParams(hostContext, spec)
         } else {
-            val palette = resolvePalette(appContext, effectivePresentation.accentColor)
-            buildFallbackPillView(appContext, effectivePresentation, sourceSmallIcon, palette) to
+            val tokens = OverlaySkinPalette.forOtp(
+                context = appContext,
+                skin = skin,
+                isIsland = false,
+                accentColor = effectivePresentation.accentColor,
+            )
+            buildFallbackPillView(appContext, effectivePresentation, sourceSmallIcon, skin, tokens) to
                 buildFallbackLayoutParams(appContext, windowManager)
         }
 
@@ -399,16 +405,17 @@ internal object OtpCapsuleOverlayController {
         activeEventId = null
         CapsuleCoordinator.consume(appContext, presentation.eventId)
 
+        val tokens = refs.tokens
         badgeColorAnimator = animateColorArgb(
             context = appContext,
-            fromColor = presentation.accentColor,
-            toColor = EMERALD_SUCCESS_COLOR,
+            fromColor = tokens.badgeColor,
+            toColor = tokens.copiedBadgeColor,
             previous = badgeColorAnimator,
         ) { color ->
             refs.badgeBackground.setColor(color)
         }
         val checkDrawable = appContext.getDrawable(R.drawable.ic_check)?.mutate()?.apply {
-            setTint(Color.WHITE)
+            setTint(tokens.copiedBadgeGlyphTint)
         }
         refs.badgeIcon.setImageDrawable(checkDrawable)
         refs.copyContainer.visibility = View.GONE
@@ -416,16 +423,17 @@ internal object OtpCapsuleOverlayController {
         if (refs.isIsland) {
             refs.sourceView.visibility = View.VISIBLE
             refs.sourceView.text = appContext.getString(R.string.overlay_otp_copied_short)
-            refs.sourceView.setTextColor(ISLAND_COPY_MINT)
+            refs.sourceView.setTextColor(tokens.copiedTextColor)
             refs.otpView.text = if (presentation.showCodeDirectly && !presentation.maskClipboardPreview) {
                 presentation.otp
             } else {
                 appContext.getString(R.string.overlay_otp_copied_label)
             }
-            refs.otpView.setTextColor(ISLAND_COPY_MINT)
+            refs.otpView.setTextColor(tokens.copiedTextColor)
         } else {
             refs.sourceView.visibility = View.GONE
             refs.otpView.text = presentation.copiedLabel(appContext.activeLocale())
+            refs.otpView.setTextColor(tokens.copiedTextColor)
             refs.otpView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             refs.otpView.letterSpacing = 0.02f
         }
@@ -650,6 +658,8 @@ internal object OtpCapsuleOverlayController {
         presentation: OtpOverlayPresentation,
         sourceSmallIcon: Icon?,
         spec: DynamicIslandLayoutSpec,
+        skin: ResolvedCapsuleSkin,
+        tokens: OtpOverlaySkinTokens,
     ): PillViewRefs {
         val root = FrameLayout(context).apply {
             clipChildren = false
@@ -660,11 +670,11 @@ internal object OtpCapsuleOverlayController {
         val islandShape = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(context, 999f).toFloat()
-            setColor(PITCH_BLACK)
-            setStroke(dp(context, 1.25f), 0x5C38BDF8)
+            setColor(tokens.pillSurfaceColor)
+            setStroke(dp(context, tokens.pillStrokeWidthDp), tokens.pillStrokeColor)
         }
         val rippleBackground = RippleDrawable(
-            ColorStateList.valueOf(ISLAND_RIPPLE_COLOR),
+            ColorStateList.valueOf(tokens.pillRippleColor),
             islandShape,
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -689,7 +699,7 @@ internal object OtpCapsuleOverlayController {
         }
         val badgeBackground = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(presentation.accentColor)
+            setColor(tokens.badgeColor)
         }
         val badgeContainer = FrameLayout(context).apply {
             background = badgeBackground
@@ -697,7 +707,7 @@ internal object OtpCapsuleOverlayController {
         val iconDrawable: Drawable? = sourceSmallIcon?.let {
             runCatching { it.loadDrawable(context) }.getOrNull()
         }?.mutate() ?: context.getDrawable(R.drawable.ic_capsule)?.mutate()
-        iconDrawable?.setTint(Color.WHITE)
+        iconDrawable?.setTint(tokens.badgeGlyphTint)
         val badgeIcon = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageDrawable(iconDrawable)
@@ -713,7 +723,7 @@ internal object OtpCapsuleOverlayController {
         val sourceView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(ISLAND_LABEL_COLOR)
+            setTextColor(tokens.sourceLabelColor)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = dp(context, 68f)
@@ -735,7 +745,7 @@ internal object OtpCapsuleOverlayController {
             setPadding(dp(context, 6f), 0, dp(context, 10f), 0)
         }
         val otpView = TextView(context).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(tokens.otpTextColor)
             maxLines = 1
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             if (presentation.showCodeDirectly) {
@@ -751,9 +761,8 @@ internal object OtpCapsuleOverlayController {
         }
         rightWing.addView(otpView)
 
-        val copyTint = blendColor(presentation.accentColor, Color.WHITE, 0.55f)
         val copyDrawable = context.getDrawable(R.drawable.ic_content_copy)?.mutate()?.apply {
-            setTint(copyTint)
+            setTint(tokens.copyIconTint)
         }
         val copyIcon = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -806,6 +815,8 @@ internal object OtpCapsuleOverlayController {
 
         return PillViewRefs(
             isIsland = true,
+            skin = skin,
+            tokens = tokens,
             root = root,
             pill = pill,
             badgeBackground = badgeBackground,
@@ -820,7 +831,8 @@ internal object OtpCapsuleOverlayController {
         context: Context,
         presentation: OtpOverlayPresentation,
         sourceSmallIcon: Icon?,
-        palette: PillPalette,
+        skin: ResolvedCapsuleSkin,
+        tokens: OtpOverlaySkinTokens,
     ): PillViewRefs {
         val root = FrameLayout(context).apply {
             clipChildren = false
@@ -833,11 +845,11 @@ internal object OtpCapsuleOverlayController {
         val pillShape = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(context, 999f).toFloat()
-            setColor(palette.surfaceColor)
-            setStroke(dp(context, 1f), palette.strokeColor)
+            setColor(tokens.pillSurfaceColor)
+            setStroke(dp(context, tokens.pillStrokeWidthDp), tokens.pillStrokeColor)
         }
         val rippleBackground = RippleDrawable(
-            ColorStateList.valueOf(palette.rippleColor),
+            ColorStateList.valueOf(tokens.pillRippleColor),
             pillShape,
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -859,7 +871,7 @@ internal object OtpCapsuleOverlayController {
         // Left: 32dp accent circle badge with 17dp monochrome icon
         val badgeBackground = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(presentation.accentColor)
+            setColor(tokens.badgeColor)
         }
         val badgeContainer = FrameLayout(context).apply {
             background = badgeBackground
@@ -867,7 +879,7 @@ internal object OtpCapsuleOverlayController {
         val iconDrawable: Drawable? = sourceSmallIcon?.let {
             runCatching { it.loadDrawable(context) }.getOrNull()
         }?.mutate() ?: context.getDrawable(R.drawable.ic_capsule)?.mutate()
-        iconDrawable?.setTint(Color.WHITE)
+        iconDrawable?.setTint(tokens.badgeGlyphTint)
         val badgeIcon = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageDrawable(iconDrawable)
@@ -887,7 +899,7 @@ internal object OtpCapsuleOverlayController {
         }
         val sourceView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(palette.secondaryTextColor)
+            setTextColor(tokens.sourceLabelColor)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = dp(context, 116f)
@@ -899,7 +911,7 @@ internal object OtpCapsuleOverlayController {
             }
         }
         val otpView = TextView(context).apply {
-            setTextColor(palette.primaryTextColor)
+            setTextColor(tokens.otpTextColor)
             maxLines = 1
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             if (presentation.showCodeDirectly) {
@@ -931,12 +943,12 @@ internal object OtpCapsuleOverlayController {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(context, 999f).toFloat()
-                setColor(withAlpha(presentation.accentColor, 41))
+                setColor(tokens.copyChipColor)
             }
             setPadding(dp(context, 9f), dp(context, 5f), dp(context, 9f), dp(context, 5f))
         }
         val copyDrawable = context.getDrawable(R.drawable.ic_content_copy)?.mutate()?.apply {
-            setTint(palette.chipInkColor)
+            setTint(tokens.copyIconTint)
         }
         val copyIcon = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -953,7 +965,7 @@ internal object OtpCapsuleOverlayController {
             text = context.getString(R.string.overlay_otp_copy_chip)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.chipInkColor)
+            setTextColor(tokens.copyIconTint)
             maxLines = 1
         }
         copyChip.addView(copyLabel)
@@ -969,6 +981,8 @@ internal object OtpCapsuleOverlayController {
 
         return PillViewRefs(
             isIsland = false,
+            skin = skin,
+            tokens = tokens,
             root = root,
             pill = pill,
             badgeBackground = badgeBackground,
@@ -979,50 +993,6 @@ internal object OtpCapsuleOverlayController {
         )
     }
 
-    private fun resolvePalette(context: Context, accentColor: Int): PillPalette {
-        val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        return if (isNight) {
-            PillPalette(
-                surfaceColor = 0xED131B2D.toInt(),
-                strokeColor = 0x29FFFFFF,
-                primaryTextColor = 0xFFE4E9FA.toInt(),
-                secondaryTextColor = 0xB8BCC6E3.toInt(),
-                rippleColor = 0x24FFFFFF,
-                chipInkColor = blendColor(accentColor, Color.WHITE, 0.58f),
-            )
-        } else {
-            PillPalette(
-                surfaceColor = 0xF8F5F7FF.toInt(),
-                strokeColor = 0x1A000000,
-                primaryTextColor = 0xFF141C32.toInt(),
-                secondaryTextColor = 0xA6434E6B.toInt(),
-                rippleColor = 0x14000000,
-                chipInkColor = darkenIfLight(accentColor),
-            )
-        }
-    }
-
-    private fun darkenIfLight(color: Int): Int {
-        val luminance = (
-            0.299f * Color.red(color) +
-                0.587f * Color.green(color) +
-                0.114f * Color.blue(color)
-            ) / 255f
-        return if (luminance > 0.52f) blendColor(color, Color.BLACK, 0.35f) else (color or 0xFF000000.toInt())
-    }
-
-    private fun blendColor(base: Int, target: Int, ratio: Float): Int {
-        val inv = 1f - ratio
-        val r = (Color.red(base) * inv + Color.red(target) * ratio).toInt().coerceIn(0, 255)
-        val g = (Color.green(base) * inv + Color.green(target) * ratio).toInt().coerceIn(0, 255)
-        val b = (Color.blue(base) * inv + Color.blue(target) * ratio).toInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
-    }
-
-    private fun withAlpha(color: Int, alpha: Int): Int =
-        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
-
     private fun dp(context: Context, value: Float): Int =
         TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
@@ -1030,17 +1000,10 @@ internal object OtpCapsuleOverlayController {
             context.resources.displayMetrics,
         ).toInt().coerceAtLeast(1)
 
-    private data class PillPalette(
-        val surfaceColor: Int,
-        val strokeColor: Int,
-        val primaryTextColor: Int,
-        val secondaryTextColor: Int,
-        val rippleColor: Int,
-        val chipInkColor: Int,
-    )
-
     private data class PillViewRefs(
         val isIsland: Boolean,
+        val skin: ResolvedCapsuleSkin,
+        val tokens: OtpOverlaySkinTokens,
         val root: FrameLayout,
         val pill: LinearLayout,
         val badgeBackground: GradientDrawable,

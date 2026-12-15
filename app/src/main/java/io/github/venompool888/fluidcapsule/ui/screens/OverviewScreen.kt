@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.diagnostics.DiagnosticsSnapshot
 import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
+import io.github.venompool888.fluidcapsule.settings.ResolvedCapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.ui.components.RelativeTimeFormatter
 import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
@@ -127,29 +128,41 @@ fun OverviewScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // P2 Fluid Ribbon Brand Hero Card
+        // P2 Brand Hero Card (Material 3 tonal card on Pixel Minimal / Dynamic Color, Fluid Ribbon on Samsung Glow)
+        val useMinimalHero = settingsState.resolvedCapsuleSkin == ResolvedCapsuleSkin.PIXEL_MINIMAL ||
+            settingsState.dynamicColorEnabled
         val isDarkSurface = scheme.surface.luminance() < 0.5f
         val heroAlpha = if (isDarkSurface) 0.22f else 0.12f
-        val heroBrush = Brush.linearGradient(
-            colors = listOf(
-                FluidBrandPalette.Indigo.copy(alpha = heroAlpha),
-                FluidBrandPalette.Sky.copy(alpha = heroAlpha),
-                FluidBrandPalette.Violet.copy(alpha = heroAlpha),
-            ),
-        )
+        val heroModifier = if (useMinimalHero) {
+            Modifier.fillMaxWidth()
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            FluidBrandPalette.Indigo.copy(alpha = heroAlpha),
+                            FluidBrandPalette.Sky.copy(alpha = heroAlpha),
+                            FluidBrandPalette.Violet.copy(alpha = heroAlpha),
+                        ),
+                    ),
+                )
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             color = scheme.surfaceContainerLow,
             border = BorderStroke(
                 width = 1.dp,
-                color = FluidBrandPalette.Indigo.copy(alpha = if (isDarkSurface) 0.30f else 0.16f),
+                color = if (useMinimalHero) {
+                    scheme.outlineVariant.copy(alpha = 0.55f)
+                } else {
+                    FluidBrandPalette.Indigo.copy(alpha = if (isDarkSurface) 0.30f else 0.16f)
+                },
             ),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(heroBrush)
+                modifier = heroModifier
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,

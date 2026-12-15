@@ -7,9 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
@@ -43,6 +41,7 @@ import io.github.venompool888.fluidcapsule.core.CapsuleEvent
 import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import io.github.venompool888.fluidcapsule.keepalive.KeepAliveAccessibilityService
 import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
+import io.github.venompool888.fluidcapsule.settings.ResolvedCapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 import io.github.venompool888.fluidcapsule.settings.activeLocale
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
@@ -62,10 +61,6 @@ import kotlin.math.roundToInt
 internal object DownloadCapsuleOverlayController {
     private const val COMPLETED_HOLD_MS = 1_800L
     private const val FAILED_HOLD_MS = 2_200L
-    private const val EMERALD_SUCCESS_COLOR = 0xFF0F7E6A.toInt()
-    private const val ISLAND_SUCCESS_MINT = 0xFF2AD4B8.toInt()
-    private const val ISLAND_FAILURE_CORAL = 0xFFFF6B6B.toInt()
-    private const val FAILURE_BADGE_RED = 0xFFB3261E.toInt()
     private const val PITCH_BLACK = 0xFF000000.toInt()
     private const val ISLAND_STROKE_COLOR = 0x29FFFFFF
     private const val ISLAND_RIPPLE_COLOR = 0x26FFFFFF
@@ -81,6 +76,7 @@ internal object DownloadCapsuleOverlayController {
     private var activeEvent: CapsuleEvent? = null
     private var activePresentation: DownloadOverlayPresentation? = null
     private var activeIsIsland: Boolean = false
+    private var activeSkin: ResolvedCapsuleSkin? = null
     private var currentBadgeColor: Int = 0
     private var badgeColorAnimator: android.animation.ValueAnimator? = null
     private var currentStrokeColor: Int = 0
@@ -213,11 +209,13 @@ internal object DownloadCapsuleOverlayController {
         val existingRoot = activeViewRef?.get()
         val existingRefs = activeRefs
         val targetIsIsland = resolvedMode == DownloadOverlaySurfaceMode.ACCESSIBILITY_ISLAND
+        val targetSkin = UserSettings.resolvedCapsuleSkin(appContext)
 
         if (existingRoot != null &&
             existingRefs != null &&
             activeEventId == effectivePresentation.eventId &&
-            activeIsIsland == targetIsIsland
+            activeIsIsland == targetIsIsland &&
+            activeSkin == targetSkin
         ) {
             activeEvent = event
             onUserDismissedCallback = onUserDismissed
@@ -238,11 +236,34 @@ internal object DownloadCapsuleOverlayController {
 
         val (refs, params) = if (targetIsIsland) {
             val spec = computeDynamicIslandSpec(hostContext, windowManager)
-            buildDynamicIslandView(hostContext, effectivePresentation, event.sourceSmallIcon, spec) to
+            val initialTokens = OverlaySkinPalette.forDownload(
+                context = appContext,
+                skin = targetSkin,
+                isIsland = true,
+                status = effectivePresentation.status,
+                hasFullColorIcon = false,
+                dynamicPalette = AppVisualStyleResolver.extractVibrantPalette(
+                    IntArray(0),
+                    effectivePresentation.accentColor,
+                ),
+                presentationAccentColor = effectivePresentation.accentColor,
+            )
+            buildDynamicIslandView(hostContext, effectivePresentation, event.sourceSmallIcon, spec, initialTokens) to
                 buildAccessibilityIslandLayoutParams(hostContext, spec)
         } else {
-            val palette = resolvePalette(appContext, effectivePresentation.accentColor)
-            buildFallbackPillView(appContext, effectivePresentation, event.sourceSmallIcon, palette) to
+            val initialTokens = OverlaySkinPalette.forDownload(
+                context = appContext,
+                skin = targetSkin,
+                isIsland = false,
+                status = effectivePresentation.status,
+                hasFullColorIcon = false,
+                dynamicPalette = AppVisualStyleResolver.extractVibrantPalette(
+                    IntArray(0),
+                    effectivePresentation.accentColor,
+                ),
+                presentationAccentColor = effectivePresentation.accentColor,
+            )
+            buildFallbackPillView(appContext, effectivePresentation, event.sourceSmallIcon, initialTokens) to
                 buildFallbackLayoutParams(appContext, windowManager)
         }
 
@@ -261,6 +282,7 @@ internal object DownloadCapsuleOverlayController {
         activeEvent = event
         activePresentation = effectivePresentation
         activeIsIsland = refs.isIsland
+        activeSkin = targetSkin
         currentBadgeColor = 0
         currentStrokeColor = 0
         onUserDismissedCallback = onUserDismissed
@@ -307,33 +329,38 @@ internal object DownloadCapsuleOverlayController {
     ) {
         activePresentation = presentation
         val sourceEvent = activeEvent
+        val skin = activeSkin ?: UserSettings.resolvedCapsuleSkin(appContext)
         val visualStyle = AppVisualStyleResolver.resolve(
             context = appContext,
             packageName = sourceEvent?.sourcePackage,
             fallbackSeedColor = presentation.accentColor,
         )
         val dynamicPalette = visualStyle.palette
+        val hasFullColorIcon = visualStyle.appIconBitmap != null
+        val tokens = OverlaySkinPalette.forDownload(
+            context = appContext,
+            skin = skin,
+            isIsland = refs.isIsland,
+            status = presentation.status,
+            hasFullColorIcon = hasFullColorIcon,
+            dynamicPalette = dynamicPalette,
+            presentationAccentColor = presentation.accentColor,
+        )
 
         bindIconToRefs(
             appContext = appContext,
             refs = refs,
             visualStyle = visualStyle,
+            skin = skin,
+            tokens = tokens,
             sourcePackage = sourceEvent?.sourcePackage,
             sourceSmallIcon = sourceEvent?.sourceSmallIcon,
             fallbackAccent = presentation.accentColor,
         )
 
-        val hasFullColorIcon = visualStyle.appIconBitmap != null
-        val nextBadgeColor = when (presentation.status) {
-            DownloadStatus.ACTIVE -> if (hasFullColorIcon) dynamicPalette.primaryColor else presentation.accentColor
-            DownloadStatus.COMPLETED -> ISLAND_SUCCESS_MINT
-            DownloadStatus.FAILED -> ISLAND_FAILURE_CORAL
-        }
-        val nextStrokeColor = when (presentation.status) {
-            DownloadStatus.ACTIVE -> withAlpha(dynamicPalette.primaryColor, if (refs.isIsland) 0x82 else 0x5E)
-            DownloadStatus.COMPLETED -> withAlpha(ISLAND_SUCCESS_MINT, 0xC2)
-            DownloadStatus.FAILED -> withAlpha(ISLAND_FAILURE_CORAL, 0xC2)
-        }
+        val usesStroke = tokens.badgeStrokeWidthDp > 0f
+        val nextBadgeColor = if (usesStroke) tokens.badgeStrokeColor else tokens.badgeFillColor
+        val badgeStrokePx = if (usesStroke) dp(appContext, tokens.badgeStrokeWidthDp) else 0
 
         if (currentBadgeColor != nextBadgeColor) {
             badgeColorAnimator = animateColorArgb(
@@ -342,20 +369,25 @@ internal object DownloadCapsuleOverlayController {
                 toColor = nextBadgeColor,
                 previous = badgeColorAnimator,
             ) { color ->
-                if (hasFullColorIcon) {
-                    refs.badgeBackground.setColor(0xEB0A0D14.toInt())
-                    refs.badgeBackground.setStroke(dp(appContext, 1.5f), color)
+                if (usesStroke) {
+                    refs.badgeBackground.setColor(tokens.badgeFillColor)
+                    refs.badgeBackground.setStroke(badgeStrokePx, color)
                 } else {
-                    refs.badgeBackground.setStroke(0, 0)
+                    refs.badgeBackground.setStroke(0, Color.TRANSPARENT)
                     refs.badgeBackground.setColor(color)
                 }
             }
             currentBadgeColor = nextBadgeColor
-        } else if (hasFullColorIcon) {
-            refs.badgeBackground.setColor(0xEB0A0D14.toInt())
-            refs.badgeBackground.setStroke(dp(appContext, 1.5f), nextBadgeColor)
+        } else if (usesStroke) {
+            refs.badgeBackground.setColor(tokens.badgeFillColor)
+            refs.badgeBackground.setStroke(badgeStrokePx, nextBadgeColor)
+        } else {
+            refs.badgeBackground.setStroke(0, Color.TRANSPARENT)
+            refs.badgeBackground.setColor(nextBadgeColor)
         }
 
+        val nextStrokeColor = tokens.pillStrokeColor
+        val pillStrokePx = dp(appContext, tokens.pillStrokeWidthDp)
         if (currentStrokeColor != nextStrokeColor) {
             strokeColorAnimator = animateColorArgb(
                 context = appContext,
@@ -363,23 +395,30 @@ internal object DownloadCapsuleOverlayController {
                 toColor = nextStrokeColor,
                 previous = strokeColorAnimator,
             ) { color ->
-                refs.pillShape.setStroke(dp(appContext, 1.25f), color)
+                refs.pillShape.setStroke(pillStrokePx, color)
             }
             currentStrokeColor = nextStrokeColor
+        } else {
+            refs.pillShape.setStroke(pillStrokePx, nextStrokeColor)
         }
 
         val appTitle = presentation.sourceLabel?.takeIf { it.isNotBlank() }
             ?: appContext.getString(R.string.overlay_dl_default_title)
+        refs.ringView.setVisualStyle(tokens.ringStyle)
+        refs.ringView.configurePalette(
+            trackColor = tokens.ringTrackColor,
+            primaryColor = tokens.ringPrimaryColor,
+            secondaryColor = tokens.ringSecondaryColor,
+            highlightColor = tokens.ringHighlightColor,
+            labelColor = tokens.ringLabelColor,
+            successColor = tokens.ringSuccessColor,
+            failureColor = tokens.ringFailureColor,
+        )
         if (refs.isIsland) {
             refs.appLabelView?.text = appTitle
-            refs.appLabelView?.setTextColor(Color.WHITE)
+            refs.appLabelView?.setTextColor(tokens.titleColor)
             refs.etaView.text = presentation.etaLabel
-            val etaColor = when (presentation.status) {
-                DownloadStatus.ACTIVE -> dynamicPalette.highlightColor
-                DownloadStatus.COMPLETED -> ISLAND_SUCCESS_MINT
-                DownloadStatus.FAILED -> ISLAND_FAILURE_CORAL
-            }
-            refs.etaView.setTextColor(etaColor)
+            refs.etaView.setTextColor(tokens.etaColor)
 
             val rightText = when (presentation.status) {
                 DownloadStatus.COMPLETED -> appContext.getString(R.string.overlay_dl_saved)
@@ -388,51 +427,21 @@ internal object DownloadCapsuleOverlayController {
                     ?: appContext.getString(R.string.overlay_dl_active)
             }
             refs.secondaryView.text = rightText
-            refs.secondaryView.setTextColor(
-                when (presentation.status) {
-                    DownloadStatus.COMPLETED -> ISLAND_SUCCESS_MINT
-                    DownloadStatus.FAILED -> ISLAND_FAILURE_CORAL
-                    DownloadStatus.ACTIVE -> ISLAND_SECONDARY_COLOR
-                },
-            )
-            refs.ringView.configurePalette(
-                trackColor = 0x33FFFFFF,
-                primaryColor = dynamicPalette.primaryColor,
-                secondaryColor = dynamicPalette.secondaryColor,
-                highlightColor = dynamicPalette.highlightColor,
-                labelColor = Color.WHITE,
-                successColor = ISLAND_SUCCESS_MINT,
-                failureColor = ISLAND_FAILURE_CORAL,
-            )
+            refs.secondaryView.setTextColor(tokens.secondaryColor)
         } else {
-            val palette = resolvePalette(appContext, presentation.accentColor)
             val displayTitle = if (presentation.title.contains(appTitle)) {
                 presentation.title
             } else {
                 "$appTitle · ${presentation.title}"
             }
             refs.titleView?.text = displayTitle
+            refs.titleView?.setTextColor(tokens.titleColor)
             val subText = listOfNotNull(
                 presentation.etaLabel,
                 presentation.secondarySizeLabel,
             ).joinToString(" · ")
             refs.etaView.text = subText
-            refs.etaView.setTextColor(
-                when (presentation.status) {
-                    DownloadStatus.COMPLETED -> EMERALD_SUCCESS_COLOR
-                    DownloadStatus.FAILED -> FAILURE_BADGE_RED
-                    DownloadStatus.ACTIVE -> palette.secondaryTextColor
-                },
-            )
-            refs.ringView.configurePalette(
-                trackColor = palette.ringTrackColor,
-                primaryColor = dynamicPalette.primaryColor,
-                secondaryColor = dynamicPalette.secondaryColor,
-                highlightColor = dynamicPalette.highlightColor,
-                labelColor = palette.primaryTextColor,
-                successColor = EMERALD_SUCCESS_COLOR,
-                failureColor = FAILURE_BADGE_RED,
-            )
+            refs.etaView.setTextColor(tokens.etaColor)
         }
 
         refs.ringView.setState(
@@ -448,28 +457,40 @@ internal object DownloadCapsuleOverlayController {
         appContext: Context,
         refs: DownloadPillRefs,
         visualStyle: AppVisualStyle,
+        skin: ResolvedCapsuleSkin,
+        tokens: DownloadOverlaySkinTokens,
         sourcePackage: String?,
         sourceSmallIcon: Icon?,
         fallbackAccent: Int,
     ) {
-        val iconKey = sourcePackage?.takeIf { it.isNotBlank() } ?: "fallback:$fallbackAccent"
+        val fullColorBitmap = visualStyle.appIconBitmap
+        val tintKey = if (fullColorBitmap != null) 0 else tokens.badgeGlyphTint
+        val baseKey = sourcePackage?.takeIf { it.isNotBlank() } ?: "fallback:$fallbackAccent"
+        val iconKey = "$baseKey:${skin.storageValue}:$tintKey"
         if (refs.boundIconKey == iconKey) return
         refs.boundIconKey = iconKey
 
-        val fullColorBitmap = visualStyle.appIconBitmap
         if (fullColorBitmap != null) {
-            val ringPad = dp(appContext, 1.5f)
+            val ringPad = if (tokens.useLuminousBadgeRing) dp(appContext, 1.5f) else 0
             refs.badgeContainer.setPadding(ringPad, ringPad, ringPad, ringPad)
+            val targetSize = if (tokens.useLuminousBadgeRing) {
+                dp(appContext, if (refs.isIsland) 13f else 17f)
+            } else {
+                FrameLayout.LayoutParams.MATCH_PARENT
+            }
+            refs.badgeIcon.layoutParams = FrameLayout.LayoutParams(targetSize, targetSize, Gravity.CENTER)
             refs.badgeIcon.clearColorFilter()
             refs.badgeIcon.scaleType = ImageView.ScaleType.CENTER_CROP
             refs.badgeIcon.setImageBitmap(fullColorBitmap)
         } else {
             val glyphPad = dp(appContext, if (refs.isIsland) 5f else 7f)
             refs.badgeContainer.setPadding(glyphPad, glyphPad, glyphPad, glyphPad)
+            val iconSize = dp(appContext, if (refs.isIsland) 13f else 17f)
+            refs.badgeIcon.layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
             val iconDrawable: Drawable? = sourceSmallIcon?.let {
                 runCatching { it.loadDrawable(appContext) }.getOrNull()
             }?.mutate() ?: appContext.getDrawable(R.drawable.ic_download)?.mutate()
-            iconDrawable?.setTint(Color.WHITE)
+            iconDrawable?.setTint(tokens.badgeGlyphTint)
             refs.badgeIcon.scaleType = ImageView.ScaleType.FIT_CENTER
             refs.badgeIcon.setImageDrawable(iconDrawable)
         }
@@ -810,6 +831,7 @@ internal object DownloadCapsuleOverlayController {
         activeEvent = null
         activePresentation = null
         activeIsIsland = false
+        activeSkin = null
         currentBadgeColor = 0
         currentStrokeColor = 0
         onUserDismissedCallback = null
@@ -959,6 +981,7 @@ internal object DownloadCapsuleOverlayController {
         presentation: DownloadOverlayPresentation,
         sourceSmallIcon: Icon?,
         spec: DynamicIslandLayoutSpec,
+        initialTokens: DownloadOverlaySkinTokens,
     ): DownloadPillRefs {
         val root = FrameLayout(context).apply {
             clipChildren = false
@@ -969,11 +992,11 @@ internal object DownloadCapsuleOverlayController {
         val islandShape = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(context, 999f).toFloat()
-            setColor(PITCH_BLACK)
-            setStroke(dp(context, 1f), ISLAND_STROKE_COLOR)
+            setColor(initialTokens.pillSurfaceColor)
+            setStroke(dp(context, initialTokens.pillStrokeWidthDp), initialTokens.pillStrokeColor)
         }
         val rippleBackground = RippleDrawable(
-            ColorStateList.valueOf(ISLAND_RIPPLE_COLOR),
+            ColorStateList.valueOf(initialTokens.pillRippleColor),
             islandShape,
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -1147,7 +1170,7 @@ internal object DownloadCapsuleOverlayController {
         context: Context,
         presentation: DownloadOverlayPresentation,
         sourceSmallIcon: Icon?,
-        palette: PillPalette,
+        tokens: DownloadOverlaySkinTokens,
     ): DownloadPillRefs {
         val root = FrameLayout(context).apply {
             clipChildren = false
@@ -1160,11 +1183,11 @@ internal object DownloadCapsuleOverlayController {
         val pillShape = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(context, 999f).toFloat()
-            setColor(palette.surfaceColor)
-            setStroke(dp(context, 1f), palette.strokeColor)
+            setColor(tokens.pillSurfaceColor)
+            setStroke(dp(context, tokens.pillStrokeWidthDp), tokens.pillStrokeColor)
         }
         val rippleBackground = RippleDrawable(
-            ColorStateList.valueOf(palette.rippleColor),
+            ColorStateList.valueOf(tokens.pillRippleColor),
             pillShape,
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -1185,7 +1208,7 @@ internal object DownloadCapsuleOverlayController {
 
         val badgeBackground = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(presentation.accentColor)
+            setColor(tokens.badgeFillColor)
         }
         val badgeContainer = FrameLayout(context).apply {
             background = badgeBackground
@@ -1195,7 +1218,7 @@ internal object DownloadCapsuleOverlayController {
         val iconDrawable: Drawable? = sourceSmallIcon?.let {
             runCatching { it.loadDrawable(context) }.getOrNull()
         }?.mutate() ?: context.getDrawable(R.drawable.ic_download)?.mutate()
-        iconDrawable?.setTint(Color.WHITE)
+        iconDrawable?.setTint(tokens.badgeGlyphTint)
         val badgeIcon = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageDrawable(iconDrawable)
@@ -1215,7 +1238,7 @@ internal object DownloadCapsuleOverlayController {
         val titleView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.primaryTextColor)
+            setTextColor(tokens.titleColor)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = dp(context, 150f)
@@ -1224,7 +1247,7 @@ internal object DownloadCapsuleOverlayController {
         val etaView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             fontFeatureSettings = "tnum"
-            setTextColor(palette.secondaryTextColor)
+            setTextColor(tokens.etaColor)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = dp(context, 150f)
@@ -1275,65 +1298,12 @@ internal object DownloadCapsuleOverlayController {
         )
     }
 
-    private fun resolvePalette(context: Context, accentColor: Int): PillPalette {
-        val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        return if (isNight) {
-            PillPalette(
-                surfaceColor = 0xED131B2D.toInt(),
-                strokeColor = 0x29FFFFFF,
-                primaryTextColor = 0xFFE4E9FA.toInt(),
-                secondaryTextColor = 0xB8BCC6E3.toInt(),
-                rippleColor = 0x24FFFFFF,
-                ringTrackColor = 0x33FFFFFF,
-                ringProgressColor = brightenForDarkIsland(accentColor),
-            )
-        } else {
-            PillPalette(
-                surfaceColor = 0xF8F5F7FF.toInt(),
-                strokeColor = 0x1A000000,
-                primaryTextColor = 0xFF141C32.toInt(),
-                secondaryTextColor = 0xA6434E6B.toInt(),
-                rippleColor = 0x14000000,
-                ringTrackColor = 0x1E000000,
-                ringProgressColor = accentColor or 0xFF000000.toInt(),
-            )
-        }
-    }
-
-    private fun brightenForDarkIsland(color: Int): Int {
-        val opaque = color or 0xFF000000.toInt()
-        val lum = (0.299f * Color.red(opaque) + 0.587f * Color.green(opaque) + 0.114f * Color.blue(opaque)) / 255f
-        return if (lum < 0.55f) blendColor(opaque, Color.WHITE, 0.35f) else opaque
-    }
-
-    private fun blendColor(base: Int, target: Int, ratio: Float): Int {
-        val inv = 1f - ratio
-        val r = (Color.red(base) * inv + Color.red(target) * ratio).toInt().coerceIn(0, 255)
-        val g = (Color.green(base) * inv + Color.green(target) * ratio).toInt().coerceIn(0, 255)
-        val b = (Color.blue(base) * inv + Color.blue(target) * ratio).toInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
-    }
-
     private fun dp(context: Context, value: Float): Int =
         TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
             value,
             context.resources.displayMetrics,
         ).toInt().coerceAtLeast(1)
-
-    private fun withAlpha(argb: Int, alpha: Int): Int =
-        (alpha.coerceIn(0, 255) shl 24) or (argb and 0x00FFFFFF)
-
-    private data class PillPalette(
-        val surfaceColor: Int,
-        val strokeColor: Int,
-        val primaryTextColor: Int,
-        val secondaryTextColor: Int,
-        val rippleColor: Int,
-        val ringTrackColor: Int,
-        val ringProgressColor: Int,
-    )
 
     private data class DownloadPillRefs(
         val isIsland: Boolean,

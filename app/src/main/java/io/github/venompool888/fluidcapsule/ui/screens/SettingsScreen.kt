@@ -75,7 +75,9 @@ import androidx.compose.ui.unit.dp
 import io.github.venompool888.fluidcapsule.R
 import io.github.venompool888.fluidcapsule.settings.AppLanguage
 import io.github.venompool888.fluidcapsule.settings.CapsuleDisplayDuration
+import io.github.venompool888.fluidcapsule.settings.CapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
+import io.github.venompool888.fluidcapsule.settings.ResolvedCapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.ThemeMode
 import io.github.venompool888.fluidcapsule.shizuku.ShizukuAvailability
 import io.github.venompool888.fluidcapsule.ui.components.RollingStatusBadge
@@ -110,6 +112,7 @@ fun SettingsScreen(
     bottomContentPadding: Dp,
     onSelectAppLanguage: (AppLanguage) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectCapsuleSkin: (CapsuleSkin) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
     onCapsuleDurationChange: (Int) -> Unit,
     onToggleShowOtpDirectly: (Boolean) -> Unit,
@@ -228,6 +231,59 @@ fun SettingsScreen(
                         shape = SegmentedButtonDefaults.itemShape(
                             index = index,
                             count = themeChoices.size,
+                        ),
+                        label = {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = scheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            Text(
+                text = stringResource(R.string.settings_skin_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            val skinStatusRes = when (settingsState.capsuleSkin) {
+                CapsuleSkin.AUTO -> if (settingsState.resolvedCapsuleSkin == ResolvedCapsuleSkin.PIXEL_MINIMAL) {
+                    R.string.settings_skin_status_auto_pixel
+                } else {
+                    R.string.settings_skin_status_auto_samsung
+                }
+                CapsuleSkin.SAMSUNG_LUMINOUS -> R.string.settings_skin_status_samsung
+                CapsuleSkin.PIXEL_MINIMAL -> R.string.settings_skin_status_pixel
+            }
+            Text(
+                text = stringResource(skinStatusRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+            )
+            val skinChoices = listOf(
+                CapsuleSkin.AUTO to stringResource(R.string.settings_skin_auto),
+                CapsuleSkin.SAMSUNG_LUMINOUS to stringResource(R.string.settings_skin_samsung_luminous),
+                CapsuleSkin.PIXEL_MINIMAL to stringResource(R.string.settings_skin_pixel_minimal),
+            )
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                skinChoices.forEachIndexed { index, (skin, label) ->
+                    SegmentedButton(
+                        selected = settingsState.capsuleSkin == skin,
+                        onClick = {
+                            if (settingsState.capsuleSkin != skin) {
+                                view.performTickHaptic()
+                            }
+                            onSelectCapsuleSkin(skin)
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = skinChoices.size,
                         ),
                         label = {
                             Text(

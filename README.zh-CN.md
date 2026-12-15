@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0">
-    <img src="docs/assets/hero-banner.svg" alt="FluidCapsule 流体胶囊 v1.7.0 展示横幅" width="100%">
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1">
+    <img src="docs/assets/hero-banner.svg" alt="FluidCapsule 流体胶囊 v1.7.1 展示横幅" width="100%">
   </a>
 </p>
 
@@ -19,22 +19,22 @@
 
 <p align="center">
   <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Android-16%2B%20%7C%20API%2036%2B-2952FF?style=for-the-badge&logo=android&logoColor=white" alt="Android 16+"></a>
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0"><img src="https://img.shields.io/badge/Release-v1.7.0-0A9188?style=for-the-badge" alt="v1.7.0"></a>
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1"><img src="https://img.shields.io/badge/Release-v1.7.1-0A9188?style=for-the-badge" alt="v1.7.1"></a>
   <a href="#trilingual"><img src="https://img.shields.io/badge/Languages-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20RU-5B4CFF?style=for-the-badge" alt="EN | 中文 | RU"></a>
   <a href="https://github.com/Venompool888/FluidCapsule/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Venompool888/FluidCapsule/.github/workflows/android.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Unit%20Tests-222%20Passing%20(38%20Suites)-14B8A6?style=for-the-badge" alt="222 项单元测试通过">
+  <img src="https://img.shields.io/badge/Unit%20Tests-230%20Passing%20(40%20Suites)-14B8A6?style=for-the-badge" alt="230 项单元测试通过">
   <a href="https://github.com/Venompool888/FluidCapsule/releases"><img src="https://img.shields.io/github/downloads/Venompool888/FluidCapsule/total?style=for-the-badge&color=2952FF" alt="Downloads"></a>
   <a href="docs/PRIVACY.md"><img src="https://img.shields.io/badge/Privacy-Local%20First-FF7849?style=for-the-badge" alt="本地优先"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Venompool888/FluidCapsule?style=for-the-badge&color=0A9188" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0">下载正式版 APK (v1.7.0)</a> ·
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1">下载正式版 APK (v1.7.1)</a> ·
   <a href="#gallery">真机实测截图</a> ·
   <a href="#trilingual">三语本地化</a> ·
   <a href="#platforms">三星 One UI 9 / ColorOS / Pixel</a> ·
   <a href="#architecture">架构流水线</a> ·
-  <a href="docs/releases/1.7.0.md">更新日志</a>
+  <a href="docs/releases/1.7.1.md">更新日志</a>
 </p>
 
 ---
@@ -229,9 +229,9 @@ FluidCapsule 1.x 将 `minSdk` 设为 **36（Android 16+）**，依托标准系�
 
 | 品牌 / 系统 | 已验证物理机型 | 系统版本与基线 | 专题适配指南 |
 | :--- | :--- | :--- | :--- |
-| **Samsung One UI** | `SM-S948B` | Android 17 / API 37 · One UI 9.0（<code>90000</code>，<code>v1.7.0</code> 真机全项验证 Now Bar 与 Live Updates） | [Samsung One UI 适配指南](docs/SAMSUNG.md) |
+| **Samsung One UI** | `SM-S948B` | Android 17 / API 37 · One UI 9.0（<code>90000</code>，<code>v1.7.0+</code> 真机全项验证 Now Bar 与 Live Updates） | [Samsung One UI 适配指南](docs/SAMSUNG.md) |
 | **OPPO / ColorOS** | `CPH2797` | Android 16 / API 36（<code>CPH2797_16.0.9.400(EX01)</code>） | [OPPO ColorOS 指南](docs/COLOROS.md) |
-| **Google Pixel** | `Pixel 11 Pro XL` | Android 17 / API 37 | [Google Pixel 指南](docs/PIXEL.md) |
+| **Google Pixel** | `Pixel 11 Pro XL` | Android 17 / API 37（<code>v1.7.1</code> 已实测 Pixel 极简默认皮肤） | [Google Pixel 指南](docs/PIXEL.md) |
 
 > [!NOTE]
 > 请确保在系统设置中为 FluidCapsule 开启 **通知读取**、**发送通知** 以及 OEM **实时通知提升（Promoted / Live Notifications）** 权限。Android 15+ 若系统折叠含验证码的敏感通知，可在应用 **设置 → 权限与后台保活 → 受限敏感通知权限** 中一键通过 **Shizuku（免电脑）** 或 **3 行 ADB 命令** 完成授权，详见 [docs/SAMSUNG.md](docs/SAMSUNG.md)。
@@ -281,7 +281,7 @@ flowchart LR
 <details>
 <summary><strong>1. 快速上手与三星 One UI 权限配置</strong></summary>
 
-1. 从 [GitHub Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0) 下载安装正式版 `app-release.apk`。
+1. 从 [GitHub Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1) 下载安装正式版 `app-release.apk`。
 2. 根据首页卡片授予 **通知读取** 与 **发送通知** 权限。
 3. 在 Android 15+ / One UI 上若敏感验证码通知被系统脱敏，打开 **设置 → 权限与后台保活 → 受限敏感通知权限**，点击 **Shizuku 一键授权（本机免电脑）** 或复制 **3 行 ADB 命令** 执行（也可执行 `./scripts/fluid-capsule-cli.sh system sensitive-notifications true`）。
 4. 在系统设置启用 FluidCapsule 实时通知提升（三星 Now Bar 状态栏小胶囊设置见 [docs/SAMSUNG.md](docs/SAMSUNG.md)）。
@@ -325,18 +325,18 @@ flowchart LR
 # 产物路径：app/build/outputs/apk/release/app-release.apk
 ```
 
-**无损覆盖升级**：从 [Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0) 获取正式签名 APK 与 `SHA256SUMS.txt` 校验并直接覆盖安装（`adb install -r` 或系统安装器），**无需卸载旧版**——全部白名单、单应用规则、历史数据库、权限与短信云同步配置完整保留。*(Debug 包与 Release 正式版签名证书不同，不可直接交叉覆盖。)*
+**无损覆盖升级**：从 [Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1) 获取正式签名 APK 与 `SHA256SUMS.txt` 校验并直接覆盖安装（`adb install -r` 或系统安装器），**无需卸载旧版**——全部白名单、单应用规则、历史数据库、权限与短信云同步配置完整保留。*(Debug 包与 Release 正式版签名证书不同，不可直接交叉覆盖。)*
 
 </details>
 
 <details>
-<summary><strong>4. 能力边界与 v1.7.0 质量门禁报告</strong></summary>
+<summary><strong>4. 能力边界与 v1.7.1 质量门禁报告</strong></summary>
 
 - **回复边界**：仅当来源通知本身携带有效 Android `RemoteInput` 操作时才能快捷直接回复；FluidCapsule 绝不伪造第三方私有发信通道。
 - **交互细节**：点击智能回复选项会立即发送；手动输入文本需确认发送按钮。可选无障碍服务仅用于显式保活和前摄贴顶悬浮展示，不采集屏幕文本。
-- **v1.7.0 验证记录**：
-  - **222 项单元测试（38 个测试套件）全部通过**（`0` 失败、`0` 跳过），严格 Android Lint（含 `SetTextI18n`）**零错误**。
-  - **真机实测覆盖**：Samsung `SM-S948B`（Android 17 / One UI 9）`v1.6.0 → v1.7.0` 覆盖升级、EN/ZH/RU 与跟随系统语言、Promoted Live Updates、120Hz 验证码与下载进度灵动岛及短信云同步，并辅以 OPPO `CPH2797` 与 Pixel 仪器测试覆盖。
+- **v1.7.1 验证记录**：
+  - **230 项单元测试（40 个测试套件）全部通过**（`0` 失败、`0` 跳过），严格 Android Lint（含 `SetTextI18n`）**零错误**。
+  - **真机实测覆盖**：Samsung `SM-S948B`（Android 17 / One UI 9）与 Google `Pixel 11 Pro XL`（Android 17）覆盖升级、分设备默认皮肤（`Pixel 极简` / `三星灵光`）、EN/ZH/RU 与跟随系统语言、Promoted Live Updates、120Hz 验证码与下载进度灵动岛及短信云同步，并辅以 OPPO `CPH2797` 仪器测试覆盖。
   - **GitHub Actions CI**：每次推送或 PR 自动跑通全套单元测试、Debug 构建与 Lint。
 
 </details>

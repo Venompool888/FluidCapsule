@@ -173,15 +173,23 @@
 
     <!-- Settings Screen -->
     <string name="settings_appearance_title">外观与语言</string>
-    <string name="settings_appearance_subtitle">默认使用流体胶囊三彩品牌配色，不会修改手机系统主题</string>
+    <string name="settings_appearance_subtitle">默认按 Pixel（极简）与三星（灵光）适配胶囊皮肤，并保持清爽品牌配色</string>
     <string name="theme_mode_light">浅色</string>
     <string name="theme_mode_dark">深色</string>
     <string name="theme_mode_system">跟随系统</string>
     <string name="settings_theme_status_dark">当前：始终使用暗色外观</string>
     <string name="settings_theme_status_light">当前：始终使用浅色外观</string>
     <string name="settings_theme_status_system">当前：跟随系统自动切换</string>
+    <string name="settings_skin_title">胶囊视觉皮肤</string>
+    <string name="settings_skin_auto">自动</string>
+    <string name="settings_skin_samsung_luminous">三星灵光</string>
+    <string name="settings_skin_pixel_minimal">Pixel 极简</string>
+    <string name="settings_skin_status_auto_pixel">自动匹配（Pixel 极简）：纯净平面描边，无光晕与光粒子特效</string>
+    <string name="settings_skin_status_auto_samsung">自动匹配（三星灵光）：保留灵动光晕、流光进度环与三彩标识</string>
+    <string name="settings_skin_status_samsung">手动指定（三星灵光）：保留灵动光晕、流光进度环与三彩标识</string>
+    <string name="settings_skin_status_pixel">手动指定（Pixel 极简）：纯净平面描边，无光晕与光粒子特效</string>
     <string name="settings_dynamic_color_title">跟随壁纸动态取色</string>
-    <string name="settings_dynamic_color_summary">开启后改用系统壁纸 Material You 取色；默认关闭以保持品牌三彩配色</string>
+    <string name="settings_dynamic_color_summary">开启后改用系统壁纸 Material You 取色；默认关闭以保持品牌配色</string>
     <string name="settings_language_title">显示语言</string>
     <string name="settings_language_summary_system">当前自动跟随系统语言</string>
     <string name="settings_language_summary_explicit">当前已单独指定应用界面语言</string>

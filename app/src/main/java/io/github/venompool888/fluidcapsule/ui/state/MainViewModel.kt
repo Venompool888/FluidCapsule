@@ -56,10 +56,12 @@ import io.github.venompool888.fluidcapsule.settings.AppRuleStore
 import io.github.venompool888.fluidcapsule.settings.ApplicationListCache
 import io.github.venompool888.fluidcapsule.settings.CachedApplicationEntry
 import io.github.venompool888.fluidcapsule.settings.CapsuleDisplayDuration
+import io.github.venompool888.fluidcapsule.settings.CapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
 import io.github.venompool888.fluidcapsule.settings.EmailAppClassifier
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
+import io.github.venompool888.fluidcapsule.settings.ResolvedCapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.ThemeMode
 import io.github.venompool888.fluidcapsule.settings.UserSettings
 import io.github.venompool888.fluidcapsule.settings.activeLocale
@@ -233,6 +235,8 @@ data class HistoryUiState(
 data class SettingsUiState(
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val capsuleSkin: CapsuleSkin = CapsuleSkin.AUTO,
+    val resolvedCapsuleSkin: ResolvedCapsuleSkin = CapsuleSkin.AUTO.resolveCurrent(),
     val dynamicColorEnabled: Boolean = false,
     val capsuleDurationMinutes: Int = 5,
     val showOtpDirectly: Boolean = true,
@@ -675,6 +679,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (UserSettings.themeMode(app) == mode) return
         UserSettings.setThemeMode(app, mode)
         _settingsState.update { it.copy(themeMode = mode) }
+    }
+
+    fun setCapsuleSkin(skin: CapsuleSkin) {
+        if (UserSettings.capsuleSkin(app) == skin) return
+        UserSettings.setCapsuleSkin(app, skin)
+        _settingsState.update {
+            it.copy(
+                capsuleSkin = skin,
+                resolvedCapsuleSkin = UserSettings.resolvedCapsuleSkin(app),
+                dynamicColorEnabled = UserSettings.dynamicColorEnabled(app),
+            )
+        }
     }
 
     fun setDynamicColorEnabled(enabled: Boolean) {
@@ -1424,6 +1440,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun readSettingsState(): SettingsUiState = SettingsUiState(
         appLanguage = AppLanguage.current(app),
         themeMode = UserSettings.themeMode(app),
+        capsuleSkin = UserSettings.capsuleSkin(app),
+        resolvedCapsuleSkin = UserSettings.resolvedCapsuleSkin(app),
         dynamicColorEnabled = UserSettings.dynamicColorEnabled(app),
         capsuleDurationMinutes = UserSettings.capsuleDisplayDurationMinutes(app),
         showOtpDirectly = UserSettings.showOtpDirectly(app),

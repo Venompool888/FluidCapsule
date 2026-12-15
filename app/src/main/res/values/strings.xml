@@ -173,13 +173,21 @@
 
     <!-- Settings Screen -->
     <string name="settings_appearance_title">Appearance &amp; Language</string>
-    <string name="settings_appearance_subtitle">Uses FluidCapsule tri-tone palette by default without altering system theme</string>
+    <string name="settings_appearance_subtitle">Adapts capsule skin to Pixel (minimal) or Samsung (glow) with clean brand colors by default</string>
     <string name="theme_mode_light">Light</string>
     <string name="theme_mode_dark">Dark</string>
     <string name="theme_mode_system">System</string>
     <string name="settings_theme_status_dark">Current: Always dark theme</string>
     <string name="settings_theme_status_light">Current: Always light theme</string>
     <string name="settings_theme_status_system">Current: Follow system theme</string>
+    <string name="settings_skin_title">Capsule Visual Skin</string>
+    <string name="settings_skin_auto">Auto</string>
+    <string name="settings_skin_samsung_luminous">Glow</string>
+    <string name="settings_skin_pixel_minimal">Minimal</string>
+    <string name="settings_skin_status_auto_pixel">Auto (Pixel Minimal): Clean matte strokes without glow particles</string>
+    <string name="settings_skin_status_auto_samsung">Auto (Samsung Glow): Luminous rings, glow borders &amp; brand swatches</string>
+    <string name="settings_skin_status_samsung">Manual (Samsung Glow): Luminous rings, glow borders &amp; brand swatches</string>
+    <string name="settings_skin_status_pixel">Manual (Pixel Minimal): Clean matte strokes without glow particles</string>
     <string name="settings_dynamic_color_title">Wallpaper Dynamic Color</string>
     <string name="settings_dynamic_color_summary">Use Material You colors from your wallpaper; off by default to preserve brand colors</string>
     <string name="settings_language_title">Language</string>

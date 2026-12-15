@@ -16,13 +16,33 @@ object UserSettings {
     private const val KEY_NOTIFICATION_HISTORY_RETENTION_VALUE = "notification_history_retention_value"
     private const val KEY_NOTIFICATION_HISTORY_RETENTION_UNIT = "notification_history_retention_unit"
     private const val KEY_THEME_MODE = "theme_mode"
-    private const val KEY_DYNAMIC_COLOR_ENABLED = "dynamic_color_enabled_v2"
+    private const val KEY_DYNAMIC_COLOR_ENABLED = "dynamic_color_enabled_v3"
+    private const val KEY_CAPSULE_SKIN = "capsule_skin"
     private const val KEY_DOWNLOAD_CAPSULE_ENABLED = "download_capsule_enabled"
     private const val KEY_DOWNLOAD_RING_MODE = "download_ring_mode"
 
-    fun dynamicColorEnabled(context: Context): Boolean =
+    fun capsuleSkin(context: Context): CapsuleSkin = CapsuleSkin.fromStorageValue(
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_DYNAMIC_COLOR_ENABLED, false)
+            .getString(KEY_CAPSULE_SKIN, CapsuleSkin.AUTO.storageValue),
+    )
+
+    fun setCapsuleSkin(context: Context, skin: CapsuleSkin) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CAPSULE_SKIN, skin.storageValue)
+            .apply()
+    }
+
+    fun resolvedCapsuleSkin(context: Context): ResolvedCapsuleSkin =
+        capsuleSkin(context).resolveCurrent()
+
+    fun dynamicColorEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(KEY_DYNAMIC_COLOR_ENABLED)) {
+            return prefs.getBoolean(KEY_DYNAMIC_COLOR_ENABLED, false)
+        }
+        return resolvedCapsuleSkin(context).defaultDynamicColorEnabled
+    }
 
     fun setDynamicColorEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

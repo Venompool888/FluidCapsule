@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0">
-    <img src="docs/assets/hero-banner.svg" alt="FluidCapsule v1.7.0 Баннер проекта" width="100%">
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1">
+    <img src="docs/assets/hero-banner.svg" alt="FluidCapsule v1.7.1 Баннер проекта" width="100%">
   </a>
 </p>
 
@@ -19,22 +19,22 @@
 
 <p align="center">
   <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Android-16%2B%20%7C%20API%2036%2B-2952FF?style=for-the-badge&logo=android&logoColor=white" alt="Android 16+"></a>
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0"><img src="https://img.shields.io/badge/Release-v1.7.0-0A9188?style=for-the-badge" alt="v1.7.0"></a>
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1"><img src="https://img.shields.io/badge/Release-v1.7.1-0A9188?style=for-the-badge" alt="v1.7.1"></a>
   <a href="#trilingual"><img src="https://img.shields.io/badge/Languages-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20RU-5B4CFF?style=for-the-badge" alt="EN | 中文 | RU"></a>
   <a href="https://github.com/Venompool888/FluidCapsule/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Venompool888/FluidCapsule/.github/workflows/android.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Unit%20Tests-222%20Passing%20(38%20Suites)-14B8A6?style=for-the-badge" alt="222 теста пройдено">
+  <img src="https://img.shields.io/badge/Unit%20Tests-230%20Passing%20(40%20Suites)-14B8A6?style=for-the-badge" alt="230 тестов пройдено">
   <a href="https://github.com/Venompool888/FluidCapsule/releases"><img src="https://img.shields.io/github/downloads/Venompool888/FluidCapsule/total?style=for-the-badge&color=2952FF" alt="Downloads"></a>
   <a href="docs/PRIVACY.md"><img src="https://img.shields.io/badge/Privacy-Local%20First-FF7849?style=for-the-badge" alt="Локально на устройстве"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Venompool888/FluidCapsule?style=for-the-badge&color=0A9188" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0">Скачать APK (v1.7.0)</a> ·
+  <a href="https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1">Скачать APK (v1.7.1)</a> ·
   <a href="#gallery">Скриншоты с устройства</a> ·
   <a href="#trilingual">3 языка (EN/ZH/RU)</a> ·
   <a href="#platforms">One UI 9 / ColorOS / Pixel</a> ·
   <a href="#architecture">Архитектура</a> ·
-  <a href="docs/releases/1.7.0.md">Список изменений</a>
+  <a href="docs/releases/1.7.1.md">Список изменений</a>
 </p>
 
 ---
@@ -229,9 +229,9 @@
 
 | Производитель / Оболочка | Проверенная модель | Базовая ОС / Прошивка | Руководство |
 | :--- | :--- | :--- | :--- |
-| **Samsung One UI** | `SM-S948B` | Android 17 / API 37 · One UI 9.0 (<code>90000</code>, Now Bar и Live Updates проверены на <code>v1.7.0</code>) | [Гайд по Samsung One UI](docs/SAMSUNG.md) |
+| **Samsung One UI** | `SM-S948B` | Android 17 / API 37 · One UI 9.0 (<code>90000</code>, Now Bar и Live Updates проверены на <code>v1.7.0+</code>) | [Гайд по Samsung One UI](docs/SAMSUNG.md) |
 | **OPPO / ColorOS** | `CPH2797` | Android 16 / API 36 (<code>CPH2797_16.0.9.400(EX01)</code>) | [Гайд по ColorOS](docs/COLOROS.md) |
-| **Google Pixel** | `Pixel 11 Pro XL` | Android 17 / API 37 | [Гайд по Pixel](docs/PIXEL.md) |
+| **Google Pixel** | `Pixel 11 Pro XL` | Android 17 / API 37 (стиль Pixel Минимал проверен на <code>v1.7.1</code>) | [Гайд по Pixel](docs/PIXEL.md) |
 
 > [!NOTE]
 > Выдайте приложению права на **Доступ к уведомлениям**, **Отправку уведомлений** и **Live / Promoted Notifications**. На Android 15+ разрешение <code>RECEIVE_SENSITIVE_NOTIFICATIONS</code> выдаётся один раз внутри <strong>Настройки → Разрешения и фоновый режим</strong> через <strong>Shizuku (без ПК)</strong> или <strong>3 строки ADB</strong>. Подробнее — в [docs/SAMSUNG.md](docs/SAMSUNG.md).
@@ -281,7 +281,7 @@ flowchart LR
 <details>
 <summary><strong>1. Быстрый старт и настройка Samsung One UI</strong></summary>
 
-1. Установите подписанный <code>app-release.apk</code> со страницы [GitHub Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0) и откройте **FluidCapsule**.
+1. Установите подписанный <code>app-release.apk</code> со страницы [GitHub Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1) и откройте **FluidCapsule**.
 2. Выдайте разрешения **Доступ к уведомлениям** и **Отправка уведомлений** на экране «Обзор».
 3. На Android 15+, если система скрывает текст уведомлений с кодами, перейдите в <strong>Настройки → Разрешения → Доступ к конфиденциальным уведомлениям</strong> и выполните <strong>выдачу через Shizuku в 1 касание (без ПК)</strong> или скопируйте 3 команды ADB (также доступно через `./scripts/fluid-capsule-cli.sh system sensitive-notifications true`).
 4. Разрешите системные Live Notifications (подробности для Samsung Now Bar см. в [docs/SAMSUNG.md](docs/SAMSUNG.md)).
@@ -325,18 +325,18 @@ flowchart LR
 # Выходной файл: app/build/outputs/apk/release/app-release.apk
 ```
 
-**Обновление поверх установленной версии**: скачайте официальный APK и `SHA256SUMS.txt` из [Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.0), проверьте контрольные суммы и установите обновление (`adb install -r` или системным установщиком) **без удаления приложения** — белый список, правила, история, разрешения и привязка CapsuleSMS сохранятся полностью. *(Debug- и Release-сборки подписаны разными ключами и не совместимы при обновлении поверх друг друга.)*
+**Обновление поверх установленной версии**: скачайте официальный APK и `SHA256SUMS.txt` из [Releases](https://github.com/Venompool888/FluidCapsule/releases/tag/v1.7.1), проверьте контрольные суммы и установите обновление (`adb install -r` или системным установщиком) **без удаления приложения** — белый список, правила, история, разрешения и привязка CapsuleSMS сохранятся полностью. *(Debug- и Release-сборки подписаны разными ключами и не совместимы при обновлении поверх друг друга.)*
 
 </details>
 
 <details>
-<summary><strong>4. Ограничения и проверки качества v1.7.0</strong></summary>
+<summary><strong>4. Ограничения и проверки качества v1.7.1</strong></summary>
 
 - **Ответы на сообщения**: быстрый ответ доступен только если исходное уведомление содержит стандартное действие Android `RemoteInput`; приложение не подделывает приватные API мессенджеров.
 - **Детали интерфейса**: быстрые шаблоны отправляются сразу, ручной ввод подтверждается кнопкой отправки. Опциональный сервис доступности используется только для удержания процесса и отображения капсулы у выреза, не читая содержимое экрана.
-- **Проверено в v1.7.0**:
-  - **222 модульных теста в 38 наборах** пройдены (`0` ошибок, `0` пропущено), **0 ошибок Android Lint** (включая строгую проверку `SetTextI18n`).
-  - **Тест на реальном устройстве**: Samsung `SM-S948B` (Android 17 / One UI 9) — обновление поверх `v1.6.0`, все 3 языка + автоопределение, Promoted Live Updates, островки OTP и загрузок 120 Гц, облачная синхронизация SMS; дополнительно покрыто тестами на OPPO `CPH2797` и Pixel.
+- **Проверено в v1.7.1**:
+  - **230 модульных тестов в 40 наборах** пройдены (`0` ошибок, `0` пропущено), **0 ошибок Android Lint** (включая строгую проверку `SetTextI18n`).
+  - **Тест на реальном устройстве**: Samsung `SM-S948B` (Android 17 / One UI 9) и Google `Pixel 11 Pro XL` (Android 17) — обновление поверх установленной версии, адаптивные стили капсулы (`Pixel Минимал` / `Samsung Свечение`), все 3 языка + автоопределение, Promoted Live Updates, островки OTP и загрузок 120 Гц, облачная синхронизация SMS; дополнительно покрыто тестами на OPPO `CPH2797`.
   - **GitHub Actions CI**: автоматический прогон юнит-тестов, сборки Debug и Lint на каждом коммите в `main` и PR.
 
 </details>

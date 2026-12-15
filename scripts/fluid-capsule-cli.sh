@@ -48,6 +48,7 @@ Usage:
   fluid-capsule-cli.sh [--serial SERIAL] set otp-overlay true|false
   fluid-capsule-cli.sh [--serial SERIAL] set download-capsule true|false
   fluid-capsule-cli.sh [--serial SERIAL] set download-ring-mode percent|size
+  fluid-capsule-cli.sh [--serial SERIAL] set capsule-skin auto|samsung_luminous|pixel_minimal
   fluid-capsule-cli.sh [--serial SERIAL] set mask-clipboard true|false
   fluid-capsule-cli.sh [--serial SERIAL] set show-whitelist-content true|false
   fluid-capsule-cli.sh [--serial SERIAL] set keep-alive true|false
@@ -130,6 +131,7 @@ case "${1:-}" in
       otp-overlay) command="set-otp-overlay" ;;
       download-capsule) command="set-download-capsule" ;;
       download-ring-mode) command="set-download-ring-mode" ;;
+      capsule-skin) command="set-capsule-skin" ;;
       mask-clipboard) command="set-mask-clipboard" ;;
       show-whitelist-content) command="set-show-whitelist-content" ;;
       keep-alive) command="set-keep-alive" ;;

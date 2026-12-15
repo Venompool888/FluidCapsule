@@ -17,6 +17,7 @@ import io.github.venompool888.fluidcapsule.notification.CapsuleNotificationListe
 import io.github.venompool888.fluidcapsule.settings.NotificationWhitelist
 import io.github.venompool888.fluidcapsule.settings.AppRule
 import io.github.venompool888.fluidcapsule.settings.AppRuleStore
+import io.github.venompool888.fluidcapsule.settings.CapsuleSkin
 import io.github.venompool888.fluidcapsule.settings.DownloadRingMode
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionPolicy
 import io.github.venompool888.fluidcapsule.settings.HistoryRetentionUnit
@@ -118,6 +119,19 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
             UserSettings.setDownloadRingMode(context, mode)
             result(command).put("value", mode.storageValue)
         }
+        "set-capsule-skin" -> {
+            val raw = requiredValue(intent).trim().lowercase()
+            val skin = when (raw) {
+                "auto" -> CapsuleSkin.AUTO
+                "samsung_luminous", "luminous", "samsung", "glow" -> CapsuleSkin.SAMSUNG_LUMINOUS
+                "pixel_minimal", "minimal", "pixel" -> CapsuleSkin.PIXEL_MINIMAL
+                else -> throw IllegalArgumentException("value must be auto|samsung_luminous|pixel_minimal")
+            }
+            UserSettings.setCapsuleSkin(context, skin)
+            result(command)
+                .put("value", skin.storageValue)
+                .put("resolved", UserSettings.resolvedCapsuleSkin(context).storageValue)
+        }
         "set-mask-clipboard" -> setBoolean(context, command, intent) {
             UserSettings.setMaskOtpClipboardPreview(context, it)
         }
@@ -218,6 +232,9 @@ class FluidCapsuleCliReceiver : BroadcastReceiver() {
             .put("otpOverlayEnabled", UserSettings.otpOverlayEnabled(context))
             .put("downloadCapsuleEnabled", UserSettings.downloadCapsuleEnabled(context))
             .put("downloadRingMode", UserSettings.downloadRingMode(context).storageValue)
+            .put("capsuleSkin", UserSettings.capsuleSkin(context).storageValue)
+            .put("resolvedCapsuleSkin", UserSettings.resolvedCapsuleSkin(context).storageValue)
+            .put("dynamicColorEnabled", UserSettings.dynamicColorEnabled(context))
             .put("maskClipboardPreview", UserSettings.maskOtpClipboardPreview(context))
             .put("showWhitelistContent", UserSettings.showWhitelistContent(context))
             .put("displayDurationMinutes", UserSettings.capsuleDisplayDurationMinutes(context))

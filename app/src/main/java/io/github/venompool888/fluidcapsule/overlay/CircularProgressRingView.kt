@@ -23,8 +23,14 @@ import kotlin.math.sin
 
 /**
  * Hardware-accelerated circular progress ring for Dynamic Island & Live Capsule overlays.
- * Uses native display refresh rate hints (60/90/120Hz+) and fluid multi-stop OLED shaders.
+ * Uses native display refresh rate hints (60/90/120Hz+) and supports both Samsung Luminous
+ * multi-stop glow shaders and Pixel Minimal clean flat Material strokes.
  */
+enum class RingVisualStyle {
+    LUMINOUS,
+    MINIMAL,
+}
+
 class CircularProgressRingView(context: Context) : View(context), Choreographer.FrameCallback {
     private companion object {
         val FLUID_PROGRESS_SPRING = SpringConfig(dampingRatio = 0.92f, stiffness = 110f)
@@ -77,6 +83,7 @@ class CircularProgressRingView(context: Context) : View(context), Choreographer.
     private var currentStatus = DownloadStatus.ACTIVE
     private var currentIndeterminate = false
     private var centerText = ""
+    private var visualStyle = RingVisualStyle.LUMINOUS
 
     private var displayFraction = 0f
     private var targetFraction = 0f
@@ -136,6 +143,18 @@ class CircularProgressRingView(context: Context) : View(context), Choreographer.
         invalidate()
     }
 
+    fun setVisualStyle(style: RingVisualStyle) {
+        if (visualStyle == style) return
+        visualStyle = style
+        invalidateCachedShader()
+        if (!needsAnimationFrame()) {
+            stopAnimationLoop()
+        } else if (isAttachedToWindow) {
+            startAnimationLoop()
+        }
+        invalidate()
+    }
+
     fun setState(
         status: DownloadStatus,
         fraction: Float?,
@@ -184,7 +203,12 @@ class CircularProgressRingView(context: Context) : View(context), Choreographer.
         val size = min(width, height).toFloat()
         if (size <= 0f) return
 
-        val strokeWidth = (size * 0.125f).coerceIn(3f, 8f)
+        val isMinimal = visualStyle == RingVisualStyle.MINIMAL
+        val strokeWidth = if (isMinimal) {
+            (size * 0.115f).coerceIn(2.75f, 7f)
+        } else {
+            (size * 0.125f).coerceIn(3f, 8f)
+        }
         trackPaint.strokeWidth = strokeWidth
         progressPaint.strokeWidth = strokeWidth
         glowPaint.strokeWidth = strokeWidth * 2.35f
@@ -237,33 +261,40 @@ class CircularProgressRingView(context: Context) : View(context), Choreographer.
         }
 
         if (sweepAngle > 0.5f) {
-            val shader = ensureSweepShader(cx, cy, c1, c2, c3)
-            val rotationDegrees = if (currentStatus == DownloadStatus.ACTIVE && !currentIndeterminate) {
-                startAngle + shimmerPhase * 360f
+            if (visualStyle == RingVisualStyle.MINIMAL) {
+                progressPaint.shader = null
+                progressPaint.color = c1
+                progressPaint.alpha = 255
+                canvas.drawArc(arcBounds, startAngle, sweepAngle, false, progressPaint)
             } else {
-                startAngle
-            }
-            shaderMatrix.setRotate(rotationDegrees, cx, cy)
-            shader.setLocalMatrix(shaderMatrix)
+                val shader = ensureSweepShader(cx, cy, c1, c2, c3)
+                val rotationDegrees = if (currentStatus == DownloadStatus.ACTIVE && !currentIndeterminate) {
+                    startAngle + shimmerPhase * 360f
+                } else {
+                    startAngle
+                }
+                shaderMatrix.setRotate(rotationDegrees, cx, cy)
+                shader.setLocalMatrix(shaderMatrix)
 
-            // Dual-pass hardware-accelerated soft glow halo
-            glowPaint.shader = shader
-            glowPaint.alpha = if (currentStatus == DownloadStatus.ACTIVE) 68 else 48
-            canvas.drawArc(arcBounds, startAngle, sweepAngle, false, glowPaint)
+                // Dual-pass hardware-accelerated soft glow halo
+                glowPaint.shader = shader
+                glowPaint.alpha = if (currentStatus == DownloadStatus.ACTIVE) 68 else 48
+                canvas.drawArc(arcBounds, startAngle, sweepAngle, false, glowPaint)
 
-            // Crisp luminous foreground arc
-            progressPaint.shader = shader
-            progressPaint.alpha = 255
-            canvas.drawArc(arcBounds, startAngle, sweepAngle, false, progressPaint)
+                // Crisp luminous foreground arc
+                progressPaint.shader = shader
+                progressPaint.alpha = 255
+                canvas.drawArc(arcBounds, startAngle, sweepAngle, false, progressPaint)
 
-            // Glowing tip orb while actively downloading
-            if (currentStatus == DownloadStatus.ACTIVE && sweepAngle in 4f..358f) {
-                val tipRad = Math.toRadians((startAngle + sweepAngle).toDouble())
-                val tipX = cx + radius * cos(tipRad).toFloat()
-                val tipY = cy + radius * sin(tipRad).toFloat()
-                tipHaloPaint.color = withAlpha(c3, 0x7A)
-                canvas.drawCircle(tipX, tipY, strokeWidth * 1.05f, tipHaloPaint)
-                canvas.drawCircle(tipX, tipY, strokeWidth * 0.52f, tipCorePaint)
+                // Glowing tip orb while actively downloading
+                if (currentStatus == DownloadStatus.ACTIVE && sweepAngle in 4f..358f) {
+                    val tipRad = Math.toRadians((startAngle + sweepAngle).toDouble())
+                    val tipX = cx + radius * cos(tipRad).toFloat()
+                    val tipY = cy + radius * sin(tipRad).toFloat()
+                    tipHaloPaint.color = withAlpha(c3, 0x7A)
+                    canvas.drawCircle(tipX, tipY, strokeWidth * 1.05f, tipHaloPaint)
+                    canvas.drawCircle(tipX, tipY, strokeWidth * 0.52f, tipCorePaint)
+                }
             }
         }
 
@@ -307,7 +338,7 @@ class CircularProgressRingView(context: Context) : View(context), Choreographer.
             fractionVelocity = result.velocity
         }
 
-        if (currentStatus == DownloadStatus.ACTIVE) {
+        if (visualStyle == RingVisualStyle.LUMINOUS && currentStatus == DownloadStatus.ACTIVE) {
             shimmerPhase = (shimmerPhase + dtSeconds * 0.42f) % 1f
         }
 
@@ -360,7 +391,8 @@ class CircularProgressRingView(context: Context) : View(context), Choreographer.
 
     private fun needsAnimationFrame(): Boolean {
         if (isReducedMotion(context)) return false
-        if (currentStatus == DownloadStatus.ACTIVE) return true
+        if (visualStyle == RingVisualStyle.LUMINOUS && currentStatus == DownloadStatus.ACTIVE) return true
+        if (visualStyle == RingVisualStyle.MINIMAL && currentIndeterminate) return true
         return abs(displayFraction - targetFraction) > 0.0015f || abs(fractionVelocity) > 0.01f
     }
 

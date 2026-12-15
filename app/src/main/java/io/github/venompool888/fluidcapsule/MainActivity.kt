@@ -433,6 +433,7 @@ class MainActivity : ComponentActivity() {
                         bottomContentPadding = bottomPadding,
                         onSelectAppLanguage = viewModel::setAppLanguage,
                         onSelectThemeMode = viewModel::setThemeMode,
+                        onSelectCapsuleSkin = viewModel::setCapsuleSkin,
                         onToggleDynamicColor = viewModel::setDynamicColorEnabled,
                         onCapsuleDurationChange = { minutes ->
                             viewModel.setCapsuleDurationMinutes(minutes)

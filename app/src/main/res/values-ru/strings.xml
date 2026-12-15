@@ -173,13 +173,21 @@
 
     <!-- Settings Screen -->
     <string name="settings_appearance_title">Оформление и язык</string>
-    <string name="settings_appearance_subtitle">Фирменная палитра FluidCapsule по умолчанию; системная тема не меняется</string>
+    <string name="settings_appearance_subtitle">Адаптирует стиль капсулы для Pixel (минимал) и Samsung (свечение) с фирменной палитрой</string>
     <string name="theme_mode_light">Светлая</string>
     <string name="theme_mode_dark">Тёмная</string>
     <string name="theme_mode_system">Система</string>
     <string name="settings_theme_status_dark">Сейчас: всегда тёмная тема</string>
     <string name="settings_theme_status_light">Сейчас: всегда светлая тема</string>
     <string name="settings_theme_status_system">Сейчас: как в системе</string>
+    <string name="settings_skin_title">Стиль капсулы</string>
+    <string name="settings_skin_auto">Авто</string>
+    <string name="settings_skin_samsung_luminous">Свечение</string>
+    <string name="settings_skin_pixel_minimal">Минимал</string>
+    <string name="settings_skin_status_auto_pixel">Авто (Pixel Минимал): чистые матовые контуры без свечения и частиц</string>
+    <string name="settings_skin_status_auto_samsung">Авто (Samsung Свечение): светящиеся кольца, ореол и акценты</string>
+    <string name="settings_skin_status_samsung">Вручную (Samsung Свечение): светящиеся кольца, ореол и акценты</string>
+    <string name="settings_skin_status_pixel">Вручную (Pixel Минимал): чистые матовые контуры без свечения и частиц</string>
     <string name="settings_dynamic_color_title">Динамические цвета обоев</string>
     <string name="settings_dynamic_color_summary">Палитра Material You из обоев; по умолчанию выкл. для сохранения фирменных цветов</string>
     <string name="settings_language_title">Язык интерфейса</string>
