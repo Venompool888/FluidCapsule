@@ -24,6 +24,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
+import android.view.Display
 import android.view.DisplayCutout
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -373,6 +374,36 @@ internal data class OverlayDisplaySnapshot(
         )
 }
 
+internal object OverlayLifecycleGuard {
+    fun shouldTeardownForLifecycleBroadcast(
+        action: String?,
+        isKeyguardLocked: Boolean,
+        isInteractive: Boolean = true,
+    ): Boolean = when (action) {
+        Intent.ACTION_SCREEN_OFF,
+        Intent.ACTION_DREAMING_STARTED,
+        Intent.ACTION_USER_BACKGROUND -> true
+        Intent.ACTION_SCREEN_ON -> isKeyguardLocked || !isInteractive
+        else -> false
+    }
+
+    fun shouldTeardownForDisplayState(
+        displayStateOn: Boolean,
+        isInteractive: Boolean,
+        isKeyguardLocked: Boolean,
+    ): Boolean = !displayStateOn || !isInteractive || isKeyguardLocked
+
+    fun shouldTeardownForDisplayState(
+        displayState: Int,
+        isInteractive: Boolean,
+        isKeyguardLocked: Boolean,
+    ): Boolean = shouldTeardownForDisplayState(
+        displayStateOn = displayState == Display.STATE_ON,
+        isInteractive = isInteractive,
+        isKeyguardLocked = isKeyguardLocked,
+    )
+}
+
 internal object OverlayAccessibilityFormatter {
     fun formatOtpActive(
         sourceLabel: String,
@@ -620,7 +651,7 @@ internal object CapsuleOverlayHost {
             return
         }
         val snapshot = captureDisplaySnapshot(hostContext, windowManager)
-        if (snapshot.isLandscapeFullscreen) {
+        if (isDeviceBlockedForOverlay(appContext, hostContext) || snapshot.isLandscapeFullscreen) {
             onShowFailed(presentation.eventId)
             return
         }
@@ -652,6 +683,12 @@ internal object CapsuleOverlayHost {
             isIsland = targetIsIsland,
         )
 
+        if (isDeviceBlockedForOverlay(appContext, hostContext)) {
+            stateMachine.onAttachFailed(decision.slotToken)
+            onShowFailed(effectivePresentation.eventId)
+            return
+        }
+
         val added = runCatching {
             windowManager.addView(refs.root, params)
             true
@@ -676,6 +713,10 @@ internal object CapsuleOverlayHost {
         otpShowFailedCallback = onShowFailed
 
         registerLifecycleGuards(appContext, hostContext)
+        if (isDeviceBlockedForOverlay(appContext, hostContext)) {
+            performImmediateTeardownOnMainThread(ImmediateTeardownReason.SCREEN_OFF)
+            return
+        }
         bindOtpInteractions(appContext, refs, effectivePresentation)
         animatePillEntrance(appContext, refs.root, refs.pill, refs.isIsland, decision.slotToken)
 
@@ -738,7 +779,7 @@ internal object CapsuleOverlayHost {
             return
         }
         val snapshot = captureDisplaySnapshot(hostContext, windowManager)
-        if (snapshot.isLandscapeFullscreen) {
+        if (isDeviceBlockedForOverlay(appContext, hostContext) || snapshot.isLandscapeFullscreen) {
             onShowFailed(presentation.eventId)
             return
         }
@@ -867,6 +908,12 @@ internal object CapsuleOverlayHost {
             isIsland = isIsland,
         )
 
+        if (isDeviceBlockedForOverlay(appContext, hostContext)) {
+            stateMachine.onAttachFailed(slotToken)
+            onShowFailed(presentation.eventId)
+            return
+        }
+
         val added = runCatching {
             windowManager.addView(refs.root, params)
             true
@@ -894,6 +941,10 @@ internal object CapsuleOverlayHost {
         downloadShowFailedCallback = onShowFailed
 
         registerLifecycleGuards(appContext, hostContext)
+        if (isDeviceBlockedForOverlay(appContext, hostContext)) {
+            performImmediateTeardownOnMainThread(ImmediateTeardownReason.SCREEN_OFF)
+            return
+        }
         applyDownloadPresentationToViews(appContext, refs, presentation, animate = false)
         bindDownloadInteractions(appContext, refs)
         animatePillEntrance(appContext, refs.root, refs.pill, refs.isIsland, slotToken)
@@ -1024,15 +1075,35 @@ internal object CapsuleOverlayHost {
         if (screenOffReceiver == null) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                    val keyguardLocked = appContext
+                        .getSystemService(KeyguardManager::class.java)
+                        ?.isKeyguardLocked
+                        ?: true
+                    val isInteractive = appContext
+                        .getSystemService(PowerManager::class.java)
+                        ?.isInteractive
+                        ?: false
+                    if (
+                        OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                            action = intent.action,
+                            isKeyguardLocked = keyguardLocked,
+                            isInteractive = isInteractive,
+                        )
+                    ) {
                         performImmediateTeardownOnMainThread(ImmediateTeardownReason.SCREEN_OFF)
                     }
                 }
             }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_DREAMING_STARTED)
+                addAction(Intent.ACTION_USER_BACKGROUND)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
             val registered = runCatching {
                 appContext.registerReceiver(
                     receiver,
-                    IntentFilter(Intent.ACTION_SCREEN_OFF),
+                    filter,
                     Context.RECEIVER_NOT_EXPORTED,
                 )
                 true
@@ -1083,12 +1154,20 @@ internal object CapsuleOverlayHost {
     }
 
     private fun handleDisplayOrConfigChange() {
-        if (stateMachine.state == OverlayHostState.IDLE || stateMachine.state == OverlayHostState.EXITING) {
+        if (stateMachine.state == OverlayHostState.IDLE) {
             return
         }
-        val root = activeRootRef?.get() ?: return
-        val hostContext = activeHostContextRef?.get() ?: root.context
-        val appContext = hostContext.applicationContext
+        val root = activeRootRef?.get()
+        val hostContext = activeHostContextRef?.get() ?: root?.context
+        val appContext = hostContext?.applicationContext ?: screenOffAppContextRef?.get()
+        if (appContext != null && isDeviceBlockedForOverlay(appContext, hostContext)) {
+            performImmediateTeardownOnMainThread(ImmediateTeardownReason.SCREEN_OFF)
+            return
+        }
+        if (stateMachine.state == OverlayHostState.EXITING) {
+            return
+        }
+        if (root == null || hostContext == null || appContext == null) return
         val wm = activeWindowManager ?: hostContext.getSystemService(WindowManager::class.java) ?: return
 
         OverlayReducedMotion.refresh(appContext)
@@ -1956,10 +2035,29 @@ internal object CapsuleOverlayHost {
     // Shared display geometry, cutout extraction & WindowManager params
     // -------------------------------------------------------------------------
 
-    private fun isDeviceBlockedForOverlay(appContext: Context): Boolean {
-        val keyguardLocked = appContext.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: false
-        val isInteractive = appContext.getSystemService(PowerManager::class.java)?.isInteractive ?: true
-        return keyguardLocked || !isInteractive
+    private fun resolveActiveDisplay(appContext: Context, hostContext: Context?): Display? {
+        val hostDisplay = hostContext?.let { ctx ->
+            runCatching { ctx.display }.getOrNull()
+        }
+        if (hostDisplay != null) return hostDisplay
+        val dm = hostContext?.getSystemService(DisplayManager::class.java)
+            ?: appContext.getSystemService(DisplayManager::class.java)
+        return dm?.getDisplay(Display.DEFAULT_DISPLAY)
+    }
+
+    private fun isDeviceBlockedForOverlay(
+        appContext: Context,
+        hostContext: Context? = null,
+    ): Boolean {
+        val display = resolveActiveDisplay(appContext, hostContext)
+        val displayStateOn = display?.state == Display.STATE_ON
+        val isInteractive = appContext.getSystemService(PowerManager::class.java)?.isInteractive ?: false
+        val isKeyguardLocked = appContext.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
+        return OverlayLifecycleGuard.shouldTeardownForDisplayState(
+            displayStateOn = displayStateOn,
+            isInteractive = isInteractive,
+            isKeyguardLocked = isKeyguardLocked,
+        )
     }
 
     private fun resolveWindowManager(context: Context): WindowManager? {

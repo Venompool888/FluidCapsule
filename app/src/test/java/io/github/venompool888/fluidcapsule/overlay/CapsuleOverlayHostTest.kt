@@ -1,5 +1,7 @@
 package io.github.venompool888.fluidcapsule.overlay
 
+import android.content.Intent
+import android.view.Display
 import io.github.venompool888.fluidcapsule.core.DownloadStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -228,6 +230,213 @@ class CapsuleOverlayHostTest {
         assertEquals("dl-parked", screenOffMorph.pendingDownloadFallbackEventId)
         assertEquals(OverlayHostState.IDLE, sm.state)
         assertFalse(sm.isConfirmingCopy)
+    }
+
+    @Test
+    fun lifecycleBroadcastGuardTearsDownOnScreenOffDreamBackgroundAndLockedScreenOn() {
+        // Screen off, Dream/AOD start, and user background ALWAYS tear down regardless of lock state
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_SCREEN_OFF,
+                isKeyguardLocked = false,
+                isInteractive = true,
+            ),
+        )
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_DREAMING_STARTED,
+                isKeyguardLocked = false,
+                isInteractive = true,
+            ),
+        )
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_DREAMING_STARTED,
+                isKeyguardLocked = true,
+                isInteractive = false,
+            ),
+        )
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_USER_BACKGROUND,
+                isKeyguardLocked = false,
+                isInteractive = true,
+            ),
+        )
+
+        // ACTION_SCREEN_ON tears down when keyguard is locked or device is non-interactive
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_SCREEN_ON,
+                isKeyguardLocked = true,
+                isInteractive = true,
+            ),
+        )
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_SCREEN_ON,
+                isKeyguardLocked = false,
+                isInteractive = false,
+            ),
+        )
+        assertFalse(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_SCREEN_ON,
+                isKeyguardLocked = false,
+                isInteractive = true,
+            ),
+        )
+
+        // Unrelated or null actions do not trigger teardown
+        assertFalse(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_DREAMING_STOPPED,
+                isKeyguardLocked = true,
+                isInteractive = true,
+            ),
+        )
+        assertFalse(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = null,
+                isKeyguardLocked = true,
+                isInteractive = false,
+            ),
+        )
+    }
+
+    @Test
+    fun displayStateGuardIsFailClosedForDozeOffNonInteractiveAndLockedKeyguard() {
+        // Non-ON display states ALWAYS tear down (even if interactive=true and unlocked)
+        for (nonOnState in listOf(
+            Display.STATE_DOZE,
+            Display.STATE_DOZE_SUSPEND,
+            Display.STATE_OFF,
+            Display.STATE_ON_SUSPEND,
+            Display.STATE_UNKNOWN,
+        )) {
+            assertTrue(
+                "Expected teardown for displayState=$nonOnState",
+                OverlayLifecycleGuard.shouldTeardownForDisplayState(
+                    displayState = nonOnState,
+                    isInteractive = true,
+                    isKeyguardLocked = false,
+                ),
+            )
+        }
+
+        // Boolean overload mirrors displayStateOn == false -> teardown
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForDisplayState(
+                displayStateOn = false,
+                isInteractive = true,
+                isKeyguardLocked = false,
+            ),
+        )
+
+        // Display ON but non-interactive -> teardown
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForDisplayState(
+                displayState = Display.STATE_ON,
+                isInteractive = false,
+                isKeyguardLocked = false,
+            ),
+        )
+
+        // Display ON and interactive, but keyguard is locked -> teardown
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForDisplayState(
+                displayState = Display.STATE_ON,
+                isInteractive = true,
+                isKeyguardLocked = true,
+            ),
+        )
+
+        // Only Display ON + interactive + unlocked keeps the overlay attached
+        assertFalse(
+            OverlayLifecycleGuard.shouldTeardownForDisplayState(
+                displayState = Display.STATE_ON,
+                isInteractive = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        assertFalse(
+            OverlayLifecycleGuard.shouldTeardownForDisplayState(
+                displayStateOn = true,
+                isInteractive = true,
+                isKeyguardLocked = false,
+            ),
+        )
+    }
+
+    @Test
+    fun dreamAndKeyguardTeardownClearsActiveMorphingAndExitingStatesWithFallbackContract() {
+        val sm = OverlayHostStateMachine()
+
+        // Pixel charging AOD/Dream repro: active OTP -> DREAMING_STARTED triggers SCREEN_OFF teardown
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForLifecycleBroadcast(
+                action = Intent.ACTION_DREAMING_STARTED,
+                isKeyguardLocked = true,
+                isInteractive = false,
+            ),
+        )
+        sm.onShowOtp("otp-pixel-aod", isIsland = true)
+        val dreamTeardown = sm.onImmediateTeardown(ImmediateTeardownReason.SCREEN_OFF)
+        assertTrue(dreamTeardown.shouldRemoveWindow)
+        assertEquals(OverlayKind.OTP, dreamTeardown.activeKind)
+        assertEquals("otp-pixel-aod", dreamTeardown.activeFallbackEventId)
+        assertNull(dreamTeardown.pendingDownloadFallbackEventId)
+        assertEquals(OverlayHostState.IDLE, sm.state)
+
+        // Active download -> Display transitions to STATE_DOZE -> SCREEN_OFF teardown + fallback
+        assertTrue(
+            OverlayLifecycleGuard.shouldTeardownForDisplayState(
+                displayState = Display.STATE_DOZE,
+                isInteractive = false,
+                isKeyguardLocked = true,
+            ),
+        )
+        sm.onShowOrUpdateDownload(
+            eventId = "dl-doze",
+            isIsland = true,
+            skinChanged = false,
+            geometryChanged = false,
+            isTerminalStatus = false,
+        )
+        val dozeTeardown = sm.onImmediateTeardown(ImmediateTeardownReason.SCREEN_OFF)
+        assertTrue(dozeTeardown.shouldRemoveWindow)
+        assertEquals(OverlayKind.DOWNLOAD, dozeTeardown.activeKind)
+        assertEquals("dl-doze", dozeTeardown.activeFallbackEventId)
+        assertEquals(OverlayHostState.IDLE, sm.state)
+
+        // Exiting OTP (swipe fling) with parked download -> lockscreen/doze teardown removes window,
+        // fails over parked download, and invalidates stale exit callback
+        sm.onShowOtp("otp-exiting", isIsland = true)
+        val exitStart = sm.onDismissRequested(
+            kindFilter = OverlayKind.OTP,
+            eventId = "otp-exiting",
+            reason = OverlayExitReason.SWIPE_FLING,
+        ) as DismissDecision.StartExit
+        assertEquals(
+            ShowDownloadDecision.DeferUntilIdle,
+            sm.onShowOrUpdateDownload(
+                eventId = "dl-parked-exit",
+                isIsland = true,
+                skinChanged = false,
+                geometryChanged = false,
+                isTerminalStatus = false,
+            ),
+        )
+        val exitingTeardown = sm.onImmediateTeardown(ImmediateTeardownReason.SCREEN_OFF)
+        assertTrue(exitingTeardown.shouldRemoveWindow)
+        assertNull(exitingTeardown.activeFallbackEventId)
+        assertEquals("dl-parked-exit", exitingTeardown.pendingDownloadFallbackEventId)
+        assertEquals(OverlayHostState.IDLE, sm.state)
+
+        // Stale exit animation completion after teardown must be a no-op
+        val staleSettled = sm.onExitAnimationSettled(exitStart.slotToken)
+        assertFalse(staleSettled.shouldRemoveWindow)
+        assertFalse(staleSettled.promotePendingDownload)
     }
 
     @Test
