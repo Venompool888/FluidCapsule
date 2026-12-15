@@ -9,7 +9,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
@@ -17,6 +17,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.provider.Telephony
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.venompool888.fluidcapsule.R
@@ -74,6 +75,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -118,6 +120,7 @@ enum class HistoryDecisionFilter(@param:StringRes val labelRes: Int, val dbDecis
     SKIPPED(R.string.history_filter_skipped, "SKIPPED"),
 }
 
+@Immutable
 data class AppEntryUi(
     val packageName: String,
     val label: String,
@@ -133,12 +136,14 @@ data class AppEntryUi(
         get() = otpOnly || rule != AppRule()
 }
 
+@Immutable
 data class CloudSmsRuleSummary(
     val packageName: String,
     val rule: AppRule,
     val otpOnly: Boolean,
 )
 
+@Immutable
 data class AppsUiState(
     val entries: List<AppEntryUi> = emptyList(),
     val searchQuery: String = "",
@@ -170,6 +175,7 @@ data class AppsUiState(
         }
 }
 
+@Immutable
 sealed interface RuleStatusState {
     data object NeverChecked : RuleStatusState
     data object SubscriptionEnabled : RuleStatusState
@@ -190,6 +196,7 @@ sealed interface RuleStatusState {
     data object RestoreFailed : RuleStatusState
 }
 
+@Immutable
 data class RuleSubscriptionUiState(
     val subscriptionEnabled: Boolean = true,
     val installedVersion: Int = 1,
@@ -205,6 +212,7 @@ data class RuleSubscriptionUiState(
         get() = checkInFlight || installInFlight || restoreInFlight
 }
 
+@Immutable
 data class SyncSummaryState(
     val isConnected: Boolean = false,
     val isLive: Boolean = false,
@@ -215,6 +223,7 @@ data class SyncSummaryState(
     val summaryText: String = "",
 )
 
+@Immutable
 data class HistoryUiState(
     val recordingEnabled: Boolean = false,
     val retentionPolicy: HistoryRetentionPolicy = HistoryRetentionPolicy.DEFAULT,
@@ -224,14 +233,21 @@ data class HistoryUiState(
     val privacyBlurEnabled: Boolean = false,
     val totalCount: Long = 0L,
     val timelineEntries: List<NotificationHistoryEntry> = emptyList(),
+    val timelineHasMore: Boolean = false,
+    val timelineReachedHardCap: Boolean = false,
     val appGroups: List<NotificationHistoryAppGroup> = emptyList(),
     val expandedPackages: Set<String> = emptySet(),
+    val loadingGroupPackages: Set<String> = emptySet(),
     val expandedGroupEntries: Map<String, List<NotificationHistoryEntry>> = emptyMap(),
+    val groupHasMore: Map<String, Boolean> = emptyMap(),
+    val groupReachedHardCap: Map<String, Boolean> = emptyMap(),
     val entryOtps: Map<Long, String> = emptyMap(),
     val packageRecordHistory: Map<String, Boolean> = emptyMap(),
     val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
 )
 
+@Immutable
 data class SettingsUiState(
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -255,21 +271,28 @@ class AppsCatalogController(
     private val _state = MutableStateFlow(AppsUiState())
     val state: StateFlow<AppsUiState> = _state.asStateFlow()
 
+    @Volatile
     private var cachedOrder: List<CachedApplicationEntry> = emptyList()
+    @Volatile
     private var scanInFlight = false
-    private val createdAtMs = SystemClock.elapsedRealtime()
+    private val rebuildSeq = AtomicLong(0L)
 
     init {
         loadInitialFromCache()
     }
 
     fun loadInitialFromCache() {
-        val cached = ApplicationListCache.load(context)
-        if (cached.isNotEmpty()) {
-            cachedOrder = sortEntriesInitial(cached, NotificationWhitelist.packages(context))
-            rebuildEntries(isInitialLoading = false)
+        scope.launch(Dispatchers.IO) {
+            val cached = ApplicationListCache.load(context)
+            if (cached.isNotEmpty()) {
+                val selected = NotificationWhitelist.packages(context)
+                cachedOrder = sortEntriesInitial(cached, selected)
+                rebuildEntriesOnIo(isInitialLoading = false)
+            }
+            withContext(Dispatchers.Main.immediate) {
+                refreshAppsFromPackageManager(reSortAfterScan = cached.isEmpty())
+            }
         }
-        refreshAppsFromPackageManager(reSortAfterScan = cached.isEmpty())
     }
 
     fun setSearchQuery(query: String) {
@@ -282,30 +305,47 @@ class AppsCatalogController(
 
     /** Toggles whitelist membership in place so the list never jumps out from under the user's finger. */
     fun setAppEnabled(packageName: String, enabled: Boolean) {
-        NotificationWhitelist.setEnabled(context, packageName, enabled)
-        val updatedCount = NotificationWhitelist.packages(context).size
         _state.update { current ->
+            var changed = false
+            val updatedEntries = current.entries.map { entry ->
+                if (entry.packageName == packageName && entry.isEnabled != enabled) {
+                    changed = true
+                    entry.copy(isEnabled = enabled)
+                } else {
+                    entry
+                }
+            }
+            val nextCount = if (changed) {
+                (current.selectedCount + if (enabled) 1 else -1).coerceAtLeast(0)
+            } else {
+                current.selectedCount
+            }
             current.copy(
-                selectedCount = updatedCount,
-                entries = current.entries.map { entry ->
-                    if (entry.packageName == packageName) entry.copy(isEnabled = enabled) else entry
-                },
+                selectedCount = nextCount,
+                entries = updatedEntries,
             )
+        }
+        scope.launch(Dispatchers.IO) {
+            NotificationWhitelist.setEnabled(context, packageName, enabled)
+            val updatedCount = NotificationWhitelist.packages(context).size
+            _state.update { current -> current.copy(selectedCount = updatedCount) }
         }
     }
 
     /** Re-reads whitelist/rules on resume without disrupting current scroll order. */
     fun refreshRulesInPlace() {
-        if (cachedOrder.isEmpty()) {
-            val cached = ApplicationListCache.load(context)
-            if (cached.isNotEmpty()) {
-                cachedOrder = sortEntriesInitial(cached, NotificationWhitelist.packages(context))
+        scope.launch(Dispatchers.IO) {
+            if (cachedOrder.isEmpty()) {
+                val cached = ApplicationListCache.load(context)
+                if (cached.isNotEmpty()) {
+                    cachedOrder = sortEntriesInitial(cached, NotificationWhitelist.packages(context))
+                }
             }
-        }
-        if (cachedOrder.isNotEmpty()) {
-            rebuildEntries(isInitialLoading = false)
-        } else {
-            refreshCloudSmsOnly()
+            if (cachedOrder.isNotEmpty()) {
+                rebuildEntriesOnIo(isInitialLoading = false)
+            } else {
+                refreshCloudSmsOnlyOnIo()
+            }
         }
     }
 
@@ -317,29 +357,33 @@ class AppsCatalogController(
     private fun refreshAppsFromPackageManager(reSortAfterScan: Boolean) {
         if (scanInFlight) return
         scanInFlight = true
+        val refreshStartedAtMs = SystemClock.elapsedRealtime()
         _state.update { it.copy(isRefreshing = true, refreshWarningRes = null) }
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { scanInstalledApplications(context) }
             }
-            val elapsed = SystemClock.elapsedRealtime() - createdAtMs
+            val elapsed = SystemClock.elapsedRealtime() - refreshStartedAtMs
             val remaining = (MIN_REFRESH_INDICATOR_MS - elapsed).coerceAtLeast(0L)
             if (remaining > 0L) delay(remaining)
             scanInFlight = false
             result.onSuccess { scanned ->
-                ApplicationListCache.save(context, scanned)
-                val selected = NotificationWhitelist.packages(context)
-                cachedOrder = if (reSortAfterScan || cachedOrder.isEmpty()) {
-                    sortEntriesInitial(scanned, selected)
-                } else {
-                    val existingRank = cachedOrder.withIndex().associate { it.value.packageName to it.index }
-                    scanned.sortedWith(
-                        compareBy<CachedApplicationEntry> { existingRank[it.packageName] ?: Int.MAX_VALUE }
-                            .thenByDescending { it.packageName in selected }
-                            .thenBy { it.label.lowercase() },
-                    )
+                withContext(Dispatchers.IO) {
+                    ApplicationListCache.save(context, scanned)
+                    val selected = NotificationWhitelist.packages(context)
+                    val currentOrder = cachedOrder
+                    cachedOrder = if (reSortAfterScan || currentOrder.isEmpty()) {
+                        sortEntriesInitial(scanned, selected)
+                    } else {
+                        val existingRank = currentOrder.withIndex().associate { it.value.packageName to it.index }
+                        scanned.sortedWith(
+                            compareBy<CachedApplicationEntry> { existingRank[it.packageName] ?: Int.MAX_VALUE }
+                                .thenByDescending { it.packageName in selected }
+                                .thenBy { it.label.lowercase() },
+                        )
+                    }
+                    rebuildEntriesOnIo(isInitialLoading = false, clearWarning = true)
                 }
-                rebuildEntries(isInitialLoading = false, clearWarning = true)
             }.onFailure {
                 _state.update { current ->
                     current.copy(
@@ -356,31 +400,38 @@ class AppsCatalogController(
         }
     }
 
-    private fun refreshCloudSmsOnly() {
+    private fun refreshCloudSmsOnlyOnIo() {
+        val seq = rebuildSeq.incrementAndGet()
         val pkg = context.packageName
+        val selectedCount = NotificationWhitelist.packages(context).size
         val defaultSmsPkg = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
         val defaultSmsLabel = defaultSmsPkg?.let { resolveAppLabel(context, it) }
+        val cloudRule = CloudSmsRuleSummary(
+            packageName = pkg,
+            rule = AppRuleStore.get(context, pkg),
+            otpOnly = NotificationWhitelist.isOtpOnly(context, pkg),
+        )
+        if (seq != rebuildSeq.get()) return
         _state.update {
             it.copy(
-                selectedCount = NotificationWhitelist.packages(context).size,
+                selectedCount = selectedCount,
                 defaultSmsPackage = defaultSmsPkg,
                 defaultSmsLabel = defaultSmsLabel,
-                cloudSmsRule = CloudSmsRuleSummary(
-                    packageName = pkg,
-                    rule = AppRuleStore.get(context, pkg),
-                    otpOnly = NotificationWhitelist.isOtpOnly(context, pkg),
-                ),
+                cloudSmsRule = cloudRule,
             )
         }
     }
 
-    private fun rebuildEntries(isInitialLoading: Boolean, clearWarning: Boolean = false) {
+    private fun rebuildEntriesOnIo(isInitialLoading: Boolean, clearWarning: Boolean = false) {
+        val seq = rebuildSeq.incrementAndGet()
+        val orderSnapshot = cachedOrder
         val selected = NotificationWhitelist.packages(context)
         val otpOnlyPackages = NotificationWhitelist.otpOnlyPackages(context)
+        val allRules = AppRuleStore.getAll(context)
         val defaultSmsPkg = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
         val defaultSmsLabel = defaultSmsPkg?.let { resolveAppLabel(context, it) }
-        val builtEntries = cachedOrder.map { cached ->
-            val rule = AppRuleStore.get(context, cached.packageName)
+        val builtEntries = orderSnapshot.map { cached ->
+            val rule = allRules[cached.packageName] ?: AppRule()
             val isDefaultSms = defaultSmsPkg != null && cached.packageName == defaultSmsPkg
             val capabilities = buildCapabilities(cached.packageName, cached.isEmailApp, isDefaultSms)
             AppEntryUi(
@@ -396,17 +447,19 @@ class AppsCatalogController(
             )
         }
         val selfPkg = context.packageName
+        val cloudRule = CloudSmsRuleSummary(
+            packageName = selfPkg,
+            rule = allRules[selfPkg] ?: AppRule(),
+            otpOnly = selfPkg in otpOnlyPackages,
+        )
+        if (seq != rebuildSeq.get()) return
         _state.update { current ->
             current.copy(
                 entries = builtEntries,
                 selectedCount = selected.size,
                 defaultSmsPackage = defaultSmsPkg,
                 defaultSmsLabel = defaultSmsLabel,
-                cloudSmsRule = CloudSmsRuleSummary(
-                    packageName = selfPkg,
-                    rule = AppRuleStore.get(context, selfPkg),
-                    otpOnly = NotificationWhitelist.isOtpOnly(context, selfPkg),
-                ),
+                cloudSmsRule = cloudRule,
                 isInitialLoading = isInitialLoading,
                 isRefreshing = scanInFlight,
                 refreshWarningRes = if (clearWarning) null else current.refreshWarningRes,
@@ -459,7 +512,7 @@ class AppsCatalogController(
             val pm = context.packageManager
             val selected = NotificationWhitelist.packages(context)
             val defaultSms = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
-            val mailtoIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:test@example.com"))
+            val mailtoIntent = Intent(Intent.ACTION_SENDTO, "mailto:test@example.com".toUri())
             val mailtoHandlers = if (Build.VERSION.SDK_INT >= 33) {
                 pm.queryIntentActivities(mailtoIntent, PackageManager.ResolveInfoFlags.of(0))
             } else {
@@ -512,15 +565,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var promptedRuleVersion = 0
     private var savedStateRestored = false
     private val historyQuerySeq = AtomicLong(0L)
+    private val healthRefreshSeq = AtomicLong(0L)
+    private val syncRefreshSeq = AtomicLong(0L)
     private val permissionsFocusSeq = AtomicInteger(0)
     private val testDownloadSessionCounter = AtomicLong(100_000L)
     private var testDownloadJob: Job? = null
+    private var historyQueryJob: Job? = null
+    private var historySearchDebounceJob: Job? = null
+    private val groupLoadJobs = mutableMapOf<String, Job>()
+    private var timelineDisplayLimit = HISTORY_DISPLAY_LIMIT
+    private val groupDisplayLimits = mutableMapOf<String, Int>()
     private var activeTestDownloadEventId: String? = null
 
     private val _testDownloadRunning = MutableStateFlow(false)
     val testDownloadRunning: StateFlow<Boolean> = _testDownloadRunning.asStateFlow()
 
-    val historyTransfer = NotificationHistoryTransfer(app)
+    private val historyTransferLock = Any()
+    @Volatile
+    private var _historyTransfer: NotificationHistoryTransfer? = null
+    @Volatile
+    private var viewModelCleared = false
+
+    val historyTransfer: NotificationHistoryTransfer
+        get() = _historyTransfer ?: synchronized(historyTransferLock) {
+            _historyTransfer ?: createAndAttachHistoryTransfer().also { _historyTransfer = it }
+        }
+
     val appsCatalog = AppsCatalogController(app, viewModelScope)
 
     private val _currentTab = MutableStateFlow(MainTab.OVERVIEW)
@@ -532,25 +602,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _historyTransferState = MutableStateFlow<HistoryTransferState>(HistoryTransferState.Idle)
     val historyTransferState: StateFlow<HistoryTransferState> = _historyTransferState.asStateFlow()
 
-    private val _healthState = MutableStateFlow(SystemHealthChecker.check(app))
+    private val _healthState = MutableStateFlow(SystemHealthState.EMPTY)
     val healthState: StateFlow<SystemHealthState> = _healthState.asStateFlow()
 
-    private val _rawDiagnosticsText = MutableStateFlow(DiagnosticsStore.snapshot(app))
+    private val _rawDiagnosticsText = MutableStateFlow("")
     val rawDiagnosticsText: StateFlow<String> = _rawDiagnosticsText.asStateFlow()
 
     private val _settingsState = MutableStateFlow(readSettingsState())
     val settingsState: StateFlow<SettingsUiState> = _settingsState.asStateFlow()
 
-    private val _syncSummary = MutableStateFlow(readSyncSummary())
+    private val _syncSummary = MutableStateFlow(SyncSummaryState())
     val syncSummary: StateFlow<SyncSummaryState> = _syncSummary.asStateFlow()
 
-    private val _ruleState = MutableStateFlow(
-        RuleSubscriptionUiState(
-            subscriptionEnabled = rulePrefs.subscriptionEnabled,
-            installedVersion = RuleRuntime.current(app).version,
-            isBuiltInSource = RuleRuntime.current(app).version <= 1,
-        ),
-    )
+    private val _ruleState = MutableStateFlow(RuleSubscriptionUiState())
     val ruleState: StateFlow<RuleSubscriptionUiState> = _ruleState.asStateFlow()
 
     private val _historyState = MutableStateFlow(
@@ -558,32 +622,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             recordingEnabled = UserSettings.notificationHistoryEnabled(app),
             retentionPolicy = UserSettings.notificationHistoryRetentionPolicy(app),
             sortMode = HistorySortMode.fromStorageValue(UserSettings.notificationHistorySortMode(app)),
+            isLoading = true,
         ),
     )
     val historyState: StateFlow<HistoryUiState> = _historyState.asStateFlow()
 
     init {
-        historyTransfer.attach { state ->
-            _historyTransferState.value = state
-            if (state is HistoryTransferState.Finished) {
-                _historyState.update {
-                    it.copy(retentionPolicy = UserSettings.notificationHistoryRetentionPolicy(app))
-                }
-                if (state.success) {
-                    refreshHistory()
-                }
+        viewModelScope.launch(Dispatchers.IO) {
+            // Warm up NotificationHistoryTransfer off the main thread so cacheDir orphan cleanup
+            // never blocks cold startup.
+            val transfer = historyTransfer
+            if (viewModelCleared) {
+                transfer.detach()
+                transfer.close()
             }
         }
+        refreshHealth()
+        refreshSyncSummary()
+        refreshRuleRuntimeAsync(triggerAutoCheck = false)
         refreshHistory()
     }
 
+    private fun createAndAttachHistoryTransfer(): NotificationHistoryTransfer {
+        return NotificationHistoryTransfer(app).apply {
+            attach { state ->
+                _historyTransferState.value = state
+                if (state is HistoryTransferState.Finished) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        val latestPolicy = UserSettings.notificationHistoryRetentionPolicy(app)
+                        withContext(Dispatchers.Main.immediate) {
+                            _historyState.update { it.copy(retentionPolicy = latestPolicy) }
+                            if (state.success) {
+                                refreshHistory()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
+        viewModelCleared = true
         testDownloadJob?.cancel()
-        historyTransfer.detach()
-        historyTransfer.close()
+        historySearchDebounceJob?.cancel()
+        historyQueryJob?.cancel()
+        groupLoadJobs.values.forEach { it.cancel() }
+        groupLoadJobs.clear()
+        val transfer = synchronized(historyTransferLock) {
+            _historyTransfer.also { _historyTransfer = null }
+        }
+        transfer?.detach()
+        transfer?.close()
         rulesExecutor.shutdownNow()
         historyMutationExecutor.shutdown()
-        super.onCleared()
     }
 
     fun selectTab(tab: MainTab) {
@@ -631,39 +723,84 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveState(outState: Bundle) {
         outState.putString(KEY_CURRENT_PAGE, _currentTab.value.name)
+        val currentTransferState = _historyTransfer?.state ?: HistoryTransferState.Idle
         outState.putString(
             KEY_HISTORY_PICKER,
-            (historyTransfer.state as? HistoryTransferState.Picking)?.action?.name,
+            (currentTransferState as? HistoryTransferState.Picking)?.action?.name,
         )
-        outState.putBoolean(KEY_HISTORY_BUSY, historyTransfer.state != HistoryTransferState.Idle)
+        outState.putBoolean(KEY_HISTORY_BUSY, currentTransferState != HistoryTransferState.Idle)
     }
 
     fun refreshOnResume() {
-        _settingsState.value = readSettingsState()
         refreshHealth()
         refreshSyncSummary()
         appsCatalog.refreshRulesInPlace()
         refreshHistory()
-        val currentVersion = RuleRuntime.current(app).version
-        _ruleState.update {
-            it.copy(
-                subscriptionEnabled = rulePrefs.subscriptionEnabled,
-                installedVersion = currentVersion,
-            )
-        }
-        if (rulePrefs.subscriptionEnabled) {
-            checkRuleUpdates(force = false)
-        }
+        refreshRuleRuntimeAsync(triggerAutoCheck = true)
     }
 
     fun refreshHealth() {
-        _healthState.value = SystemHealthChecker.check(app)
-        _rawDiagnosticsText.value = DiagnosticsStore.snapshot(app)
-        _settingsState.value = readSettingsState()
+        val seq = healthRefreshSeq.incrementAndGet()
+        viewModelScope.launch(Dispatchers.IO) {
+            val health = SystemHealthChecker.check(app)
+            val rawDiagnostics = DiagnosticsStore.snapshot(app)
+            val settings = readSettingsState()
+            withContext(Dispatchers.Main.immediate) {
+                if (seq != healthRefreshSeq.get()) return@withContext
+                _healthState.value = health
+                _rawDiagnosticsText.value = rawDiagnostics
+                _settingsState.value = settings
+            }
+        }
+    }
+
+    suspend fun refreshHealthSuspend(): SystemHealthState {
+        val seq = healthRefreshSeq.incrementAndGet()
+        val (health, rawDiagnostics, settings) = withContext(Dispatchers.IO) {
+            Triple(
+                SystemHealthChecker.check(app),
+                DiagnosticsStore.snapshot(app),
+                readSettingsState(),
+            )
+        }
+        withContext(Dispatchers.Main.immediate) {
+            if (seq >= healthRefreshSeq.get()) {
+                _healthState.value = health
+                _rawDiagnosticsText.value = rawDiagnostics
+                _settingsState.value = settings
+            }
+        }
+        return health
     }
 
     fun refreshSyncSummary() {
-        _syncSummary.value = readSyncSummary()
+        val seq = syncRefreshSeq.incrementAndGet()
+        viewModelScope.launch(Dispatchers.IO) {
+            val summary = readSyncSummary()
+            withContext(Dispatchers.Main.immediate) {
+                if (seq != syncRefreshSeq.get()) return@withContext
+                _syncSummary.value = summary
+            }
+        }
+    }
+
+    private fun refreshRuleRuntimeAsync(triggerAutoCheck: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val subEnabled = rulePrefs.subscriptionEnabled
+            val currentVersion = runCatching { RuleRuntime.current(app).version }.getOrDefault(1)
+            withContext(Dispatchers.Main.immediate) {
+                _ruleState.update {
+                    it.copy(
+                        subscriptionEnabled = subEnabled,
+                        installedVersion = currentVersion,
+                        isBuiltInSource = currentVersion <= 1,
+                    )
+                }
+                if (triggerAutoCheck && subEnabled) {
+                    checkRuleUpdates(force = false)
+                }
+            }
+        }
     }
 
     fun setAppLanguage(language: AppLanguage) {
@@ -1135,12 +1272,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHistorySortMode(mode: HistorySortMode) {
         if (_historyState.value.sortMode == mode) return
+        historySearchDebounceJob?.cancel()
+        timelineDisplayLimit = HISTORY_DISPLAY_LIMIT
+        groupDisplayLimits.clear()
         UserSettings.setNotificationHistorySortMode(app, mode.storageValue)
         _historyState.update {
             it.copy(
                 sortMode = mode,
                 expandedPackages = emptySet(),
+                loadingGroupPackages = emptySet(),
                 expandedGroupEntries = emptyMap(),
+                groupHasMore = emptyMap(),
+                groupReachedHardCap = emptyMap(),
             )
         }
         refreshHistory()
@@ -1148,14 +1291,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHistorySearchQuery(query: String) {
         if (_historyState.value.searchQuery == query) return
-        _historyState.update { it.copy(searchQuery = query) }
-        refreshHistory()
+        timelineDisplayLimit = HISTORY_DISPLAY_LIMIT
+        groupDisplayLimits.clear()
+        _historyState.update { it.copy(searchQuery = query, isLoading = true) }
+        historySearchDebounceJob?.cancel()
+        historyQueryJob?.cancel()
+        historySearchDebounceJob = viewModelScope.launch {
+            if (query.isNotEmpty()) {
+                delay(HISTORY_SEARCH_DEBOUNCE_MS)
+            }
+            refreshHistory()
+        }
     }
 
     fun setHistoryDecisionFilter(filter: HistoryDecisionFilter) {
         if (_historyState.value.decisionFilter == filter) return
+        historySearchDebounceJob?.cancel()
+        timelineDisplayLimit = HISTORY_DISPLAY_LIMIT
+        groupDisplayLimits.clear()
         _historyState.update { it.copy(decisionFilter = filter) }
         refreshHistory()
+    }
+
+    fun loadMoreHistory() {
+        val current = _historyState.value
+        if (current.sortMode != HistorySortMode.TIME) return
+        if (current.isLoading || current.isLoadingMore || !current.timelineHasMore) return
+        if (timelineDisplayLimit >= HISTORY_MAX_FETCH_LIMIT) return
+        timelineDisplayLimit = (timelineDisplayLimit + HISTORY_DISPLAY_LIMIT)
+            .coerceAtMost(HISTORY_MAX_FETCH_LIMIT)
+        refreshHistory(loadingMore = true)
+    }
+
+    fun loadMoreGroupHistory(sourcePackage: String) {
+        val currentLimit = groupDisplayLimits[sourcePackage] ?: HISTORY_DISPLAY_LIMIT
+        if (currentLimit >= HISTORY_MAX_FETCH_LIMIT) return
+        groupDisplayLimits[sourcePackage] = (currentLimit + HISTORY_DISPLAY_LIMIT)
+            .coerceAtMost(HISTORY_MAX_FETCH_LIMIT)
+        loadExpandedPackageEntries(sourcePackage)
     }
 
     fun togglePrivacyBlur() {
@@ -1165,13 +1338,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleAppGroupExpanded(sourcePackage: String) {
         val current = _historyState.value
         if (sourcePackage in current.expandedPackages) {
+            groupLoadJobs.remove(sourcePackage)?.cancel()
             _historyState.update {
-                it.copy(expandedPackages = it.expandedPackages - sourcePackage)
+                it.copy(
+                    expandedPackages = it.expandedPackages - sourcePackage,
+                    loadingGroupPackages = it.loadingGroupPackages - sourcePackage,
+                )
             }
             return
         }
         _historyState.update {
-            it.copy(expandedPackages = it.expandedPackages + sourcePackage)
+            it.copy(
+                expandedPackages = it.expandedPackages + sourcePackage,
+                loadingGroupPackages = it.loadingGroupPackages + sourcePackage,
+            )
         }
         loadExpandedPackageEntries(sourcePackage)
     }
@@ -1203,10 +1383,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mutateHistory(
             work = { NotificationHistoryStore.deletePackage(app, sourcePackage) },
             onSuccess = { deleted ->
+                groupLoadJobs.remove(sourcePackage)?.cancel()
+                groupDisplayLimits.remove(sourcePackage)
                 _historyState.update {
                     it.copy(
                         expandedPackages = it.expandedPackages - sourcePackage,
+                        loadingGroupPackages = it.loadingGroupPackages - sourcePackage,
                         expandedGroupEntries = it.expandedGroupEntries - sourcePackage,
+                        groupHasMore = it.groupHasMore - sourcePackage,
+                        groupReachedHardCap = it.groupReachedHardCap - sourcePackage,
                     )
                 }
                 refreshHistory()
@@ -1220,10 +1405,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mutateHistory(
             work = { NotificationHistoryStore.clear(app) },
             onSuccess = { deleted ->
+                groupLoadJobs.values.forEach { it.cancel() }
+                groupLoadJobs.clear()
+                groupDisplayLimits.clear()
+                timelineDisplayLimit = HISTORY_DISPLAY_LIMIT
                 _historyState.update {
                     it.copy(
                         expandedPackages = emptySet(),
+                        loadingGroupPackages = emptySet(),
                         expandedGroupEntries = emptyMap(),
+                        groupHasMore = emptyMap(),
+                        groupReachedHardCap = emptyMap(),
                     )
                 }
                 refreshHistory()
@@ -1238,7 +1430,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess: (T) -> String,
         onResult: (String) -> Unit,
     ) {
-        if (historyTransfer.state != HistoryTransferState.Idle) {
+        if ((_historyTransfer?.state ?: HistoryTransferState.Idle) != HistoryTransferState.Idle) {
             onResult(app.getString(R.string.history_busy_retry))
             return
         }
@@ -1254,64 +1446,89 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun isHistoryMutationBlocked(): Boolean = historyTransfer.state != HistoryTransferState.Idle
+    fun isHistoryMutationBlocked(): Boolean =
+        (_historyTransfer?.state ?: HistoryTransferState.Idle) != HistoryTransferState.Idle
 
-    fun refreshHistory() {
+    fun refreshHistory(loadingMore: Boolean = false) {
+        historyQueryJob?.cancel()
         val seq = historyQuerySeq.incrementAndGet()
         val snapshot = _historyState.value
         val query = snapshot.searchQuery.trim()
         val filter = snapshot.decisionFilter
         val sortMode = snapshot.sortMode
         val expanded = snapshot.expandedPackages
+        val currentTimelineLimit = timelineDisplayLimit
+        val currentGroupLimits = groupDisplayLimits.toMap()
 
         _historyState.update {
             it.copy(
-                recordingEnabled = UserSettings.notificationHistoryEnabled(app),
-                retentionPolicy = UserSettings.notificationHistoryRetentionPolicy(app),
-                isLoading = true,
+                isLoading = !loadingMore,
+                isLoadingMore = loadingMore,
             )
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        historyQueryJob = viewModelScope.launch(Dispatchers.IO) {
+            val recordingEnabled = UserSettings.notificationHistoryEnabled(app)
+            val retentionPolicy = UserSettings.notificationHistoryRetentionPolicy(app)
             val rulePack = runCatching { RuleRuntime.current(app) }.getOrDefault(
                 io.github.venompool888.fluidcapsule.rules.RulePack.EMPTY,
             )
+            if (!isActive) return@launch
             val total = NotificationHistoryStore.count(app)
             val otpMap = mutableMapOf<Long, String>()
 
             var timeline: List<NotificationHistoryEntry> = emptyList()
+            var timelineHasMore = false
+            var timelineReachedHardCap = false
             var groups: List<NotificationHistoryAppGroup> = emptyList()
             val groupEntries = mutableMapOf<String, List<NotificationHistoryEntry>>()
+            val groupMoreMap = mutableMapOf<String, Boolean>()
+            val groupHardCapMap = mutableMapOf<String, Boolean>()
             val recordMap = mutableMapOf<String, Boolean>()
 
             if (sortMode == HistorySortMode.TIME) {
-                val raw = when {
-                    query.isEmpty() && filter == HistoryDecisionFilter.ALL ->
-                        NotificationHistoryStore.recent(app, HISTORY_DISPLAY_LIMIT)
-                    filter == HistoryDecisionFilter.HAS_OTP ->
-                        NotificationHistoryStore.search(app, query, null, 500)
-                    else ->
-                        NotificationHistoryStore.search(app, query, filter.dbDecision, HISTORY_DISPLAY_LIMIT)
-                }
-                timeline = if (filter == HistoryDecisionFilter.HAS_OTP) {
-                    raw.filter { entry ->
+                val probeLimit = (currentTimelineLimit + 1).coerceAtMost(HISTORY_MAX_FETCH_LIMIT)
+                if (query.isEmpty() && filter == HistoryDecisionFilter.ALL) {
+                    val raw = NotificationHistoryStore.recent(app, probeLimit)
+                    timeline = raw.take(currentTimelineLimit)
+                    timeline.forEach { entry ->
+                        extractOtpCode(entry, rulePack)?.let { otpMap[entry.id] = it }
+                    }
+                    timelineHasMore = raw.size > currentTimelineLimit || total > timeline.size
+                    timelineReachedHardCap = timelineHasMore && currentTimelineLimit >= HISTORY_MAX_FETCH_LIMIT
+                } else if (filter == HistoryDecisionFilter.HAS_OTP) {
+                    val scanLimit = (currentTimelineLimit * 2 + 1).coerceAtMost(HISTORY_MAX_FETCH_LIMIT)
+                    val raw = NotificationHistoryStore.search(app, query, null, scanLimit)
+                    val matched = ArrayList<NotificationHistoryEntry>(currentTimelineLimit + 1)
+                    for (entry in raw) {
+                        if (!isActive) return@launch
                         val code = extractOtpCode(entry, rulePack)
                         if (code != null) {
                             otpMap[entry.id] = code
-                            true
-                        } else {
-                            false
-                        }
-                    }.take(HISTORY_DISPLAY_LIMIT)
-                } else {
-                    raw.also { entries ->
-                        entries.forEach { entry ->
-                            extractOtpCode(entry, rulePack)?.let { otpMap[entry.id] = it }
+                            matched.add(entry)
+                            if (matched.size > currentTimelineLimit) break
                         }
                     }
+                    timeline = matched.take(currentTimelineLimit)
+                    timelineHasMore = matched.size > currentTimelineLimit ||
+                        (raw.size >= scanLimit && scanLimit < HISTORY_MAX_FETCH_LIMIT)
+                    timelineReachedHardCap = (matched.size > currentTimelineLimit &&
+                        currentTimelineLimit >= HISTORY_MAX_FETCH_LIMIT) ||
+                        (raw.size >= HISTORY_MAX_FETCH_LIMIT && matched.size >= currentTimelineLimit)
+                } else {
+                    val raw = NotificationHistoryStore.search(app, query, filter.dbDecision, probeLimit)
+                    timeline = raw.take(currentTimelineLimit)
+                    timeline.forEach { entry ->
+                        if (!isActive) return@launch
+                        extractOtpCode(entry, rulePack)?.let { otpMap[entry.id] = it }
+                    }
+                    timelineHasMore = raw.size > currentTimelineLimit
+                    timelineReachedHardCap = (raw.size >= HISTORY_MAX_FETCH_LIMIT) &&
+                        (currentTimelineLimit >= HISTORY_MAX_FETCH_LIMIT)
                 }
             } else {
                 val allGroups = NotificationHistoryStore.appGroups(app)
+                val allRules = AppRuleStore.getAll(app)
                 val matchingPackages: Set<String>? = if (query.isNotEmpty() || filter != HistoryDecisionFilter.ALL) {
                     val matchedEntries = if (filter == HistoryDecisionFilter.HAS_OTP) {
                         NotificationHistoryStore.search(app, query, null, 500).filter {
@@ -1339,25 +1556,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     allGroups.filter { it.sourcePackage in matchingPackages }
                 }
                 groups.forEach { group ->
-                    recordMap[group.sourcePackage] = AppRuleStore.get(app, group.sourcePackage).recordHistory
+                    recordMap[group.sourcePackage] = (allRules[group.sourcePackage] ?: AppRule()).recordHistory
                 }
                 expanded.forEach { pkg ->
-                    val pkgEntries = loadFilteredPackageEntries(pkg, query, filter, rulePack, otpMap)
-                    groupEntries[pkg] = pkgEntries
+                    if (!isActive) return@launch
+                    val pkgLimit = currentGroupLimits[pkg] ?: HISTORY_DISPLAY_LIMIT
+                    val page = loadFilteredPackageEntries(pkg, query, filter, rulePack, otpMap, pkgLimit)
+                    groupEntries[pkg] = page.entries
+                    groupMoreMap[pkg] = page.hasMore
+                    groupHardCapMap[pkg] = page.reachedHardCap
                 }
             }
 
+            if (!isActive) return@launch
             withContext(Dispatchers.Main.immediate) {
                 if (seq != historyQuerySeq.get()) return@withContext
                 _historyState.update { current ->
                     current.copy(
+                        recordingEnabled = recordingEnabled,
+                        retentionPolicy = retentionPolicy,
                         totalCount = total,
                         timelineEntries = timeline,
+                        timelineHasMore = timelineHasMore,
+                        timelineReachedHardCap = timelineReachedHardCap,
                         appGroups = groups,
+                        loadingGroupPackages = emptySet(),
                         expandedGroupEntries = groupEntries,
+                        groupHasMore = groupMoreMap,
+                        groupReachedHardCap = groupHardCapMap,
                         entryOtps = otpMap,
                         packageRecordHistory = recordMap,
                         isLoading = false,
+                        isLoadingMore = false,
                     )
                 }
             }
@@ -1378,17 +1608,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val snapshot = _historyState.value
         val query = snapshot.searchQuery.trim()
         val filter = snapshot.decisionFilter
-        viewModelScope.launch(Dispatchers.IO) {
+        val pkgLimit = groupDisplayLimits[sourcePackage] ?: HISTORY_DISPLAY_LIMIT
+        groupLoadJobs.remove(sourcePackage)?.cancel()
+        groupLoadJobs[sourcePackage] = viewModelScope.launch(Dispatchers.IO) {
             val rulePack = runCatching { RuleRuntime.current(app) }.getOrDefault(
                 io.github.venompool888.fluidcapsule.rules.RulePack.EMPTY,
             )
+            if (!isActive) return@launch
             val otpMap = mutableMapOf<Long, String>()
-            val entries = loadFilteredPackageEntries(sourcePackage, query, filter, rulePack, otpMap)
+            val page = loadFilteredPackageEntries(sourcePackage, query, filter, rulePack, otpMap, pkgLimit)
             val recordHistory = AppRuleStore.get(app, sourcePackage).recordHistory
+            if (!isActive) return@launch
             withContext(Dispatchers.Main.immediate) {
                 _historyState.update { current ->
                     current.copy(
-                        expandedGroupEntries = current.expandedGroupEntries + (sourcePackage to entries),
+                        loadingGroupPackages = current.loadingGroupPackages - sourcePackage,
+                        expandedGroupEntries = current.expandedGroupEntries + (sourcePackage to page.entries),
+                        groupHasMore = current.groupHasMore + (sourcePackage to page.hasMore),
+                        groupReachedHardCap = current.groupReachedHardCap + (sourcePackage to page.reachedHardCap),
                         entryOtps = current.entryOtps + otpMap,
                         packageRecordHistory = current.packageRecordHistory + (sourcePackage to recordHistory),
                     )
@@ -1397,15 +1634,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private data class FilteredPackagePage(
+        val entries: List<NotificationHistoryEntry>,
+        val hasMore: Boolean,
+        val reachedHardCap: Boolean,
+    )
+
     private fun loadFilteredPackageEntries(
         sourcePackage: String,
         query: String,
         filter: HistoryDecisionFilter,
         rulePack: io.github.venompool888.fluidcapsule.rules.RulePack,
         otpMap: MutableMap<Long, String>,
-    ): List<NotificationHistoryEntry> {
-        val entries = NotificationHistoryStore.forPackage(app, sourcePackage, HISTORY_DISPLAY_LIMIT)
-        return entries.filter { entry ->
+        displayLimit: Int,
+    ): FilteredPackagePage {
+        val probeLimit = (displayLimit + 1).coerceAtMost(HISTORY_MAX_FETCH_LIMIT)
+        val raw = NotificationHistoryStore.forPackage(app, sourcePackage, probeLimit)
+        val filtered = raw.filter { entry ->
             val matchesQuery = query.isEmpty() ||
                 entry.title.contains(query, ignoreCase = true) ||
                 entry.primaryText.contains(query, ignoreCase = true) ||
@@ -1421,6 +1666,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             matchesQuery && matchesFilter
         }
+        val pageEntries = filtered.take(displayLimit)
+        val hasMore = filtered.size > displayLimit ||
+            (raw.size >= probeLimit && probeLimit < HISTORY_MAX_FETCH_LIMIT)
+        val reachedHardCap = raw.size >= HISTORY_MAX_FETCH_LIMIT && displayLimit >= HISTORY_MAX_FETCH_LIMIT
+        return FilteredPackagePage(
+            entries = pageEntries,
+            hasMore = hasMore,
+            reachedHardCap = reachedHardCap,
+        )
     }
 
     private fun extractOtpCode(
@@ -1477,6 +1731,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val HISTORY_DISPLAY_LIMIT = 250
+        const val HISTORY_MAX_FETCH_LIMIT = 1_000
+        const val HISTORY_SEARCH_DEBOUNCE_MS = 250L
         private const val KEY_CURRENT_PAGE = "history.currentPage"
         private const val KEY_HISTORY_PICKER = "history.picker"
         private const val KEY_HISTORY_BUSY = "history.busy"

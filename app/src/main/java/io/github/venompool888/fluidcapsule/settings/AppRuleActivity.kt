@@ -7,7 +7,6 @@ import android.provider.Telephony
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +16,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +28,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,8 +41,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -69,7 +73,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,14 +93,13 @@ import io.github.venompool888.fluidcapsule.ui.components.StatusTone
 import io.github.venompool888.fluidcapsule.ui.components.TonalSectionCard
 import io.github.venompool888.fluidcapsule.ui.components.splitFormattedAroundNumber
 import io.github.venompool888.fluidcapsule.ui.motion.Motion
+import io.github.venompool888.fluidcapsule.ui.motion.applyNativeRefreshRate
 import io.github.venompool888.fluidcapsule.ui.motion.performConfirmHaptic
 import io.github.venompool888.fluidcapsule.ui.motion.performTickHaptic
 import io.github.venompool888.fluidcapsule.ui.motion.pressScale
 import io.github.venompool888.fluidcapsule.ui.motion.rememberReducedMotion
 import io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme
 import io.github.venompool888.fluidcapsule.ui.theme.FluidTheme
-import io.github.venompool888.fluidcapsule.ui.theme.configureEdgeToEdgeForTheme
-import io.github.venompool888.fluidcapsule.ui.theme.isDarkThemeForContext
 import io.github.venompool888.fluidcapsule.ui.withFluidThemeMode
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -130,8 +135,7 @@ class AppRuleActivity : ComponentActivity() {
         title = getString(R.string.app_rule_title_fmt, displayName)
 
         refreshEnvironmentState()
-        enableEdgeToEdge()
-        configureEdgeToEdgeForTheme(this, isDarkThemeForContext(this, themeModeState))
+        window.applyNativeRefreshRate(this)
 
         setContent {
             FluidCapsuleTheme(
@@ -155,6 +159,7 @@ class AppRuleActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        window.applyNativeRefreshRate(this)
         refreshEnvironmentState()
     }
 
@@ -405,6 +410,8 @@ private fun AppRuleScreen(
         val semantic = FluidTheme.semanticColors
         val view = LocalView.current
         val reducedMotion = rememberReducedMotion()
+        val layoutDirection = LocalLayoutDirection.current
+        val horizontalInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
 
         Column(
             modifier = Modifier
@@ -413,7 +420,12 @@ private fun AppRuleScreen(
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(
+                    start = horizontalInsets.calculateStartPadding(layoutDirection) + 16.dp,
+                    end = horizontalInsets.calculateEndPadding(layoutDirection) + 16.dp,
+                    top = 12.dp,
+                    bottom = 12.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             TonalSectionCard(containerColor = scheme.surfaceContainerLow) {
@@ -533,7 +545,7 @@ private fun AppRuleScreen(
                         modifier = Modifier.pressScale(decTtlInteraction, enabled = ttlMinutes > 0),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Remove,
+                            painter = painterResource(R.drawable.ic_remove),
                             contentDescription = stringResource(R.string.app_rule_ttl_dec_desc),
                         )
                     }
@@ -608,7 +620,7 @@ private fun AppRuleScreen(
                     Column {
                         Spacer(modifier = Modifier.height(10.dp))
                         ContextBanner(
-                            icon = Icons.Rounded.WarningAmber,
+                            iconPainter = painterResource(R.drawable.ic_warning_amber),
                             title = stringResource(R.string.app_rule_ttl_cap_title),
                             message = stringResource(R.string.app_rule_ttl_cap_msg, globalDurationMinutes),
                             containerColor = semantic.warningContainer,
@@ -660,9 +672,14 @@ private fun AppRuleScreen(
                     title = stringResource(R.string.app_rule_max_body_title),
                     subtitle = stringResource(R.string.app_rule_max_body_subtitle),
                     trailing = {
+                        val (charsPrefix, charsSuffix) = splitFormattedAroundNumber(
+                            stringResource(R.string.common_chars_short, maxBodyChars),
+                            maxBodyChars.toLong(),
+                        )
                         RollingStatusBadge(
                             number = maxBodyChars,
-                            suffix = stringResource(R.string.common_chars_short, 0).removePrefix("0"),
+                            prefix = charsPrefix,
+                            suffix = charsSuffix,
                             tone = if (maxBodyChars == AppRule.DEFAULT_MAX_BODY_CHARS) {
                                 StatusTone.NEUTRAL
                             } else {
@@ -689,7 +706,7 @@ private fun AppRuleScreen(
                         modifier = Modifier.pressScale(decBodyInteraction, enabled = maxBodyChars > 20),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Remove,
+                            painter = painterResource(R.drawable.ic_remove),
                             contentDescription = stringResource(R.string.app_rule_max_body_dec_desc),
                         )
                     }
@@ -939,12 +956,13 @@ private fun AppRuleScreen(
 
 @Composable
 private fun ContextBanner(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     message: String,
     containerColor: androidx.compose.ui.graphics.Color,
     contentColor: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    iconPainter: androidx.compose.ui.graphics.painter.Painter? = null,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -957,13 +975,22 @@ private fun ContextBanner(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Top,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(top = 1.dp)
-                    .size(20.dp),
-            )
+            when {
+                icon != null -> Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .size(20.dp),
+                )
+                iconPainter != null -> Icon(
+                    painter = iconPainter,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .size(20.dp),
+                )
+            }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,

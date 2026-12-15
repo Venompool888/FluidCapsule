@@ -1,8 +1,11 @@
 package io.github.venompool888.fluidcapsule.settings
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
+import androidx.core.content.edit
 import org.json.JSONObject
 
+@Immutable
 data class AppRule(
     val ttlMinutes: Int = 0,
     val priority: Int = 0,
@@ -63,7 +66,24 @@ object AppRuleStore {
     fun get(context: Context, packageName: String): AppRule {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(packageName, null)
-            ?: return AppRule()
+        return parseRule(raw)
+    }
+
+    /** Loads all stored per-app rules in a single SharedPreferences snapshot. */
+    fun getAll(context: Context): Map<String, AppRule> {
+        val rawAll = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+        if (rawAll.isEmpty()) return emptyMap()
+        val result = HashMap<String, AppRule>(rawAll.size)
+        rawAll.forEach { (key, value) ->
+            if (value is String) {
+                result[key] = parseRule(value)
+            }
+        }
+        return result
+    }
+
+    internal fun parseRule(raw: String?): AppRule {
+        if (raw == null) return AppRule()
         return runCatching {
             val json = JSONObject(raw)
             AppRule(
@@ -94,12 +114,15 @@ object AppRuleStore {
             .put("includeKeywords", normalized.includeKeywords)
             .put("excludeKeywords", normalized.excludeKeywords)
             .put("recordHistory", normalized.recordHistory)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(packageName, json.toString()).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(packageName, json.toString())
+        }
     }
 
     fun reset(context: Context, packageName: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(packageName).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            remove(packageName)
+        }
     }
 
     fun packages(context: Context): Set<String> =

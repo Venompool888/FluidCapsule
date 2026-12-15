@@ -21,11 +21,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -34,16 +40,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Sms
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -71,8 +74,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -160,18 +165,23 @@ fun AppsAndRulesContent(
     val cloudSmsLabel = stringResource(R.string.apps_cloud_sms_label)
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
+    val layoutDirection = LocalLayoutDirection.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val visibleEntries = appsState.visibleEntries
+    val horizontalInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
+    val visibleEntries = remember(appsState.entries, appsState.searchQuery, appsState.filter) {
+        appsState.visibleEntries
+    }
     val isUnfiltered = appsState.searchQuery.isBlank() && appsState.filter == AppFilter.ALL
     val showPkg = appsState.searchQuery.contains('.')
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .testTag("apps_list"),
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
+            start = horizontalInsets.calculateStartPadding(layoutDirection) + 16.dp,
+            end = horizontalInsets.calculateEndPadding(layoutDirection) + 16.dp,
             top = statusBarTop + 10.dp,
             bottom = bottomContentPadding + 20.dp,
         ),
@@ -322,7 +332,7 @@ fun AppsAndRulesContent(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.LibraryBooks,
+                                        painter = painterResource(R.drawable.ic_library_books),
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -438,6 +448,14 @@ fun AppsAndRulesContent(
                     defaultSmsLabel = appsState.defaultSmsLabel,
                     defaultSmsPackage = appsState.defaultSmsPackage,
                     cloudRuleSummary = appsState.cloudSmsRule,
+                    onEditDefaultSmsRule = { pkg, label ->
+                        context.startActivity(
+                            Intent(context, AppRuleActivity::class.java).apply {
+                                putExtra(AppRuleActivity.EXTRA_PACKAGE, pkg)
+                                putExtra(AppRuleActivity.EXTRA_LABEL, label)
+                            },
+                        )
+                    },
                     onEditCloudSmsRule = { pkg ->
                         context.startActivity(
                             Intent(context, AppRuleActivity::class.java).apply {
@@ -459,10 +477,18 @@ fun AppsAndRulesContent(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             } else {
+                val (headerPrefix, headerSuffix) = splitFormattedAroundNumber(
+                    pluralStringResource(
+                        R.plurals.apps_matched_header,
+                        visibleEntries.size,
+                        visibleEntries.size,
+                    ),
+                    visibleEntries.size.toLong(),
+                )
                 RollingNumberText(
                     number = visibleEntries.size,
-                    prefix = stringResource(R.string.apps_matched_header_prefix),
-                    suffix = stringResource(R.string.apps_matched_header_suffix),
+                    prefix = headerPrefix,
+                    suffix = headerSuffix,
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -519,6 +545,7 @@ private fun SmsRulesCompactCard(
     defaultSmsLabel: String?,
     defaultSmsPackage: String?,
     cloudRuleSummary: io.github.venompool888.fluidcapsule.ui.state.CloudSmsRuleSummary?,
+    onEditDefaultSmsRule: (String, String) -> Unit,
     onEditCloudSmsRule: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -527,6 +554,8 @@ private fun SmsRulesCompactCard(
     val smsName = defaultSmsLabel?.takeIf { it.isNotBlank() }
         ?: defaultSmsPackage
         ?: stringResource(R.string.apps_sms_default_fallback)
+    val defaultSmsInteraction = remember { MutableInteractionSource() }
+    val defaultSmsClickable = !defaultSmsPackage.isNullOrBlank()
 
     TonalSectionCard(
         containerColor = scheme.surfaceContainerLow,
@@ -536,6 +565,19 @@ private fun SmsRulesCompactCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (defaultSmsClickable) {
+                        Modifier
+                            .pressScale(defaultSmsInteraction)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                interactionSource = defaultSmsInteraction,
+                                indication = LocalIndication.current,
+                            ) { onEditDefaultSmsRule(defaultSmsPackage!!, smsName) }
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -548,7 +590,7 @@ private fun SmsRulesCompactCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.Sms,
+                        painter = painterResource(R.drawable.ic_sms),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -568,6 +610,13 @@ private fun SmsRulesCompactCard(
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (defaultSmsClickable) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.apps_edit_rule_desc, smsName),
+                    tint = scheme.onSurfaceVariant,
                 )
             }
         }
@@ -598,7 +647,7 @@ private fun SmsRulesCompactCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudSync,
+                            painter = painterResource(R.drawable.ic_cloud_sync),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
@@ -788,10 +837,10 @@ private fun AppWhitelistItemCard(
                     ) {
                         IconButton(
                             onClick = onOpenRule,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Tune,
+                                painter = painterResource(R.drawable.ic_tune),
                                 contentDescription = stringResource(R.string.apps_edit_rule_desc, entry.label),
                                 tint = if (entry.hasCustomRule) scheme.primary else scheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
@@ -857,6 +906,7 @@ fun RuleSubscriptionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

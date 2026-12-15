@@ -2,7 +2,11 @@ package io.github.venompool888.fluidcapsule.settings
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Handler
 import android.os.LocaleList
+import android.os.Looper
 import io.github.venompool888.fluidcapsule.publisher.NotificationFactory
 import java.util.Locale
 import kotlin.math.abs
@@ -42,7 +46,31 @@ enum class AppLanguage(val languageTag: String?) {
             if (localeManager.applicationLocales != targetLocales) {
                 localeManager.applicationLocales = targetLocales
             }
-            NotificationFactory.ensureChannels(context)
+            val appContext = context.applicationContext ?: context
+            // Refresh channels immediately with an explicitly localized configuration context,
+            // and again on the next main-looper turn after LocaleManager's async update settles.
+            NotificationFactory.ensureChannels(createLocalizedContext(appContext, language))
+            Handler(Looper.getMainLooper()).post {
+                NotificationFactory.ensureChannels(createLocalizedContext(appContext, language))
+            }
+        }
+
+        internal fun resolveChannelLocaleTag(
+            language: AppLanguage,
+            systemLocaleTag: String?,
+        ): String? = language.languageTag ?: systemLocaleTag?.trim()?.takeIf { it.isNotEmpty() }
+
+        private fun createLocalizedContext(context: Context, language: AppLanguage): Context {
+            val systemLocales = Resources.getSystem().configuration.locales
+            val targetLocales = when {
+                language.languageTag != null -> LocaleList.forLanguageTags(language.languageTag)
+                !systemLocales.isEmpty -> systemLocales
+                else -> LocaleList(Locale.getDefault())
+            }
+            val overrideConfig = Configuration(context.resources.configuration).apply {
+                setLocales(targetLocales)
+            }
+            return context.createConfigurationContext(overrideConfig)
         }
     }
 }

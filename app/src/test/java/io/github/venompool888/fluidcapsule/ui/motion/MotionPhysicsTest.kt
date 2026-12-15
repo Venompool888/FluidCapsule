@@ -1,8 +1,10 @@
 package io.github.venompool888.fluidcapsule.ui.motion
 
+import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.Spring
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -140,6 +142,18 @@ class MotionPhysicsTest {
         assertTrue(overdamped.last().settled)
         assertTrue("Critically damped should not overshoot", critical.maxOf { it.value } <= 1.0001f)
         assertTrue("Overdamped should not overshoot", overdamped.maxOf { it.value } <= 1.0001f)
+    }
+
+    @Test
+    fun localReducedMotionCompositionLocalProvidesInstantSpecsWhenEnabled() {
+        val providedTrue = LocalReducedMotion provides true
+        val providedFalse = LocalReducedMotion provides false
+        assertTrue(providedTrue.value)
+        assertFalse(providedFalse.value)
+        assertTrue(Motion.specOrSnap(reducedMotion = true, Motion.Smooth) is SnapSpec)
+        assertSame(Motion.Smooth, Motion.specOrSnap(reducedMotion = false, Motion.Smooth))
+        assertTrue(Motion.colorSpec(reducedMotion = true) is SnapSpec)
+        assertSame(Motion.ColorTween, Motion.colorSpec(reducedMotion = false))
     }
 
     private fun simulate(

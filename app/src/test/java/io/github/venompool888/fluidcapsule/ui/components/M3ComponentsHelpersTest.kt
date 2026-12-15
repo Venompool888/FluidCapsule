@@ -1,8 +1,10 @@
 package io.github.venompool888.fluidcapsule.ui.components
 
 import io.github.venompool888.fluidcapsule.settings.AppRule
+import io.github.venompool888.fluidcapsule.ui.state.DeviceOemHint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.text.SimpleDateFormat
@@ -156,5 +158,53 @@ class M3ComponentsHelpersTest {
         assertEquals("Ожидает прав: " to "", splitFormattedAroundNumber("Ожидает прав: 3", 3L))
         assertEquals("● Запись · " to " записей", splitFormattedAroundNumber("● Запись · 25 записей", 25L))
         assertEquals("" to "No number here", splitFormattedAroundNumber("No number here", 5L))
+    }
+
+    @Test
+    fun splitFormattedAroundNumberHandlesNonLatinNumeralsAndRepeatedValues() {
+        // Arabic-Indic digits
+        assertEquals("" to " أذونات معلقة", splitFormattedAroundNumber("٣ أذونات معلقة", 3L))
+        assertEquals("متبقي " to " رسالة", splitFormattedAroundNumber("متبقي ٢٥ رسالة", 25L))
+        // Persian / Extended Arabic-Indic digits
+        assertEquals("" to " دقیقه", splitFormattedAroundNumber("۳ دقیقه", 3L))
+        // Devanagari digits
+        assertEquals("" to " अनुमतियाँ", splitFormattedAroundNumber("३ अनुमतियाँ", 3L))
+        // Unicode minus sign
+        assertEquals("" to " min", splitFormattedAroundNumber("\u22125 min", -5L))
+        // Repeated number picks trailing token
+        assertEquals("25 of " to " items", splitFormattedAroundNumber("25 of 25 items", 25L))
+    }
+
+    @Test
+    fun appIconCacheNegativeCachesMissingPackagesAndClampsSizeKeys() {
+        AppIconCache.clearForTest()
+        try {
+            assertNull(AppIconCache.getEntry("com.uninstalled.pkg", 120))
+            AppIconCache.putMissing("com.uninstalled.pkg", 120)
+            assertEquals(AppIconCacheEntry.Missing, AppIconCache.getEntry("com.uninstalled.pkg", 120))
+            assertNull(AppIconCache.get("com.uninstalled.pkg", 120))
+            // Different target sizes use distinct cache keys while clamping out-of-range sizes
+            assertEquals("com.example.app@64", AppIconCache.key("com.example.app", 32))
+            assertEquals("com.example.app@256", AppIconCache.key("com.example.app", 512))
+            assertNull(AppIconCache.getEntry("com.uninstalled.pkg", 200))
+            // LRU eviction keeps cache bounded and retains recently accessed entries
+            for (i in 1..130) {
+                AppIconCache.putMissing("com.evict.pkg$i", 120)
+                if (i == 60) {
+                    // Touch pkg1 so it stays ahead of pkg2 in LRU order
+                    assertEquals(AppIconCacheEntry.Missing, AppIconCache.getEntry("com.evict.pkg1", 120))
+                }
+            }
+            assertEquals(AppIconCacheEntry.Missing, AppIconCache.getEntry("com.evict.pkg1", 120))
+            assertNull(AppIconCache.getEntry("com.evict.pkg2", 120))
+        } finally {
+            AppIconCache.clearForTest()
+        }
+    }
+
+    @Test
+    fun oemHintStringResourcesAreDistinctPerVendor() {
+        val resources = DeviceOemHint.entries.map(::oemHintStringRes).toSet()
+        assertEquals(DeviceOemHint.entries.size, resources.size)
     }
 }

@@ -40,7 +40,9 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -66,6 +68,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -282,33 +285,92 @@ object Motion {
 }
 
 /**
- * Returns true when system reduced-motion ("Remove animations" / ANIMATOR_DURATION_SCALE == 0f)
- * is active. All Compose and View animations must degrade to instant transitions when true.
+ * CompositionLocal providing the system reduced-motion preference observed once at the
+ * [io.github.venompool888.fluidcapsule.ui.theme.FluidCapsuleTheme] root.
  */
-fun isReducedMotion(context: Context): Boolean {
-    val scale = runCatching {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        )
-    }.getOrDefault(1f)
-    if (scale == 0f) return true
-    return !runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
+val LocalReducedMotion = compositionLocalOf { false }
+
+private object ReducedMotionCache {
+    private val observerRegistered = AtomicBoolean(false)
+    @Volatile
+    private var cachedScaleZero: Boolean? = null
+
+    fun isReduced(context: Context): Boolean {
+        val cached = cachedScaleZero
+        val scaleZero = if (cached != null) {
+            cached
+        } else {
+            ensureObserver(context)
+            cachedScaleZero ?: refreshScaleZero(context)
+        }
+        if (scaleZero) return true
+        return !runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
+    }
+
+    fun refresh(context: Context): Boolean {
+        ensureObserver(context)
+        val scaleZero = refreshScaleZero(context)
+        if (scaleZero) return true
+        return !runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
+    }
+
+    private fun refreshScaleZero(context: Context): Boolean {
+        val scale = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+        }.getOrDefault(1f)
+        val zero = scale == 0f
+        if (observerRegistered.get()) {
+            cachedScaleZero = zero
+        }
+        return zero
+    }
+
+    private fun ensureObserver(context: Context) {
+        if (!observerRegistered.compareAndSet(false, true)) return
+        val appContext = context.applicationContext ?: context
+        val registered = runCatching {
+            val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    refreshScaleZero(appContext)
+                }
+            }
+            appContext.contentResolver.registerContentObserver(uri, false, observer)
+            true
+        }.getOrDefault(false)
+        if (registered) {
+            refreshScaleZero(appContext)
+        } else {
+            observerRegistered.set(false)
+            cachedScaleZero = null
+        }
+    }
 }
 
 /**
- * Lifecycle- and settings-reactive reduced-motion state for Compose screens.
- * Updates immediately when the user toggles system animation settings mid-session.
+ * Returns true when system reduced-motion ("Remove animations" / ANIMATOR_DURATION_SCALE == 0f)
+ * is active. Uses a single process-wide ContentObserver cache so VSYNC frame callbacks never
+ * perform per-frame Binder IPC.
+ */
+fun isReducedMotion(context: Context): Boolean = ReducedMotionCache.isReduced(context)
+
+/**
+ * Observes system reduced-motion settings once at the theme root and updates immediately
+ * when the user toggles system animation settings mid-session.
  */
 @Composable
-fun rememberReducedMotion(): Boolean {
+internal fun rememberObservedReducedMotion(): Boolean {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var reduced by remember(context) { mutableStateOf(isReducedMotion(context)) }
+    var reduced by remember(context) { mutableStateOf(ReducedMotionCache.refresh(context)) }
 
     DisposableEffect(context, lifecycleOwner) {
-        val refresh = { reduced = isReducedMotion(context) }
+        val appContext = context.applicationContext ?: context
+        val refresh = { reduced = ReducedMotionCache.refresh(appContext) }
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 refresh()
@@ -316,7 +378,7 @@ fun rememberReducedMotion(): Boolean {
         }
         val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
         val registered = runCatching {
-            context.contentResolver.registerContentObserver(uri, false, observer)
+            appContext.contentResolver.registerContentObserver(uri, false, observer)
             true
         }.getOrDefault(false)
 
@@ -330,12 +392,20 @@ fun rememberReducedMotion(): Boolean {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             if (registered) {
-                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+                runCatching { appContext.contentResolver.unregisterContentObserver(observer) }
             }
         }
     }
     return reduced
 }
+
+/**
+ * Reads the hoisted reduced-motion state from [LocalReducedMotion] without registering
+ * per-composable ContentObservers or LifecycleObservers.
+ */
+@Composable
+@ReadOnlyComposable
+fun rememberReducedMotion(): Boolean = LocalReducedMotion.current
 
 /**
  * Tactile press scale feedback: scales to [pressedScale] (default 0.96f) on press and springs

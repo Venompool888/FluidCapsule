@@ -1,5 +1,6 @@
 package io.github.venompool888.fluidcapsule.settings
 
+import androidx.compose.runtime.Immutable
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -19,6 +20,7 @@ enum class HistoryRetentionUnit(
     }
 }
 
+@Immutable
 data class HistoryRetentionPolicy(
     val value: Int,
     val unit: HistoryRetentionUnit,
